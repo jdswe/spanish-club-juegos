@@ -314,7 +314,11 @@ function renderHostBar() {
     // al terminar una ronda: la siguiente, o los resultados finales si era la última
     const roundOver = (g.type === 'bingo' && g.phase === 'over') || (g.type === 'tienda' && g.phase === 'over') || (g.type === 'stop' && g.phase === 'scored') || (g.type === 'novela' && g.phase === 'results');
     const more = (g.round || 1) < (g.totalRounds || 1);
-    if (roundOver) bar.append(more ? b(`Siguiente ronda (${g.round + 1} de ${g.totalRounds})`, 'sun', () => socket.emit('host', 'next')) : b('🏆 Ver resultados finales', 'sun', () => socket.emit('host', 'results')));
+    const nextRound = async () => {
+      if (g.type === 'stop' && g.pickLetter) { const letter = await pickLetter(g.used || []); if (letter) socket.emit('host', 'next', { letter }); }
+      else socket.emit('host', 'next');
+    };
+    if (roundOver) bar.append(more ? b(`Siguiente ronda (${g.round + 1} de ${g.totalRounds})`, 'sun', nextRound) : b('🏆 Ver resultados finales', 'sun', () => socket.emit('host', 'results')));
     if (g.type === 'bingo' && g.phase === 'playing') bar.append(b('Cantar palabra', 'sun', () => socket.emit('host', 'bingoCall')), b(g.auto ? 'Pausar automático' : 'Automático cada 10 s', '', () => socket.emit('host', 'bingoAuto', { seconds: 10 })));
     if (g.type === 'tienda' && g.phase === 'playing') bar.append(b('Cerrar la tienda', '', () => socket.emit('host', 'tiendaEnd')));
     if (g.type === 'stop' && g.phase === 'writing') bar.append(b('¡Tiempo!', '', () => socket.emit('host', 'stopForce')));
@@ -340,7 +344,8 @@ const SETUP = {
     ['showDigits', 'Precios también en números', [[false, 'No'], [true, 'Sí (más fácil)']], false]] },
   stop: { title: 'Stop', fields: [
     ['rounds', 'Rondas (una letra por ronda)', [[1, '1'], [3, '3'], [5, '5']], 3],
-    ['seconds', 'Tiempo por ronda', [[60, '1 min'], [90, '1:30'], [120, '2 min'], [180, '3 min']], 120]] },
+    ['seconds', 'Tiempo por ronda', [[60, '1 min'], [90, '1:30'], [120, '2 min'], [180, '3 min']], 120],
+    ['letterMode', 'Letra', [['azar', 'Al azar'], ['elegir', 'La elijo yo']], 'azar']] },
   novela: { title: 'Telenovela', fields: [
     ['rounds', 'Escenas', [[1, '1'], [2, '2'], [3, '3']], 1],
     ['minutes', 'Tiempo para actuar', [[3, '3 min'], [5, '5 min'], [8, '8 min']], 5]] },
@@ -360,7 +365,24 @@ async function startGame(type) {
   }
   if (!(await ask({ title: cfg.title, text: 'Elige cómo se va a jugar.', ok: 'Empezar', extra: box }))) return;
   const keep = { ...opts }; delete keep.type; localStorage.setItem(`slc_setup_${type}`, JSON.stringify(keep));
+  if (type === 'stop' && opts.letterMode === 'elegir') { opts.letter = await pickLetter([]); if (!opts.letter) return; }
   socket.emit('host', 'start', opts);
+}
+// el anfitrión elige la letra de la ronda (las ya usadas no se pueden repetir)
+const ALL_LETTERS = 'ABCDEFGHIJLMNOPRSTUVZ'.split('');
+async function pickLetter(used) {
+  let chosen = null;
+  const grid = h('div', { class: 'letters' });
+  const free = ALL_LETTERS.filter((l) => !used.includes(l));
+  ALL_LETTERS.forEach((l) => grid.append(h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', disabled: used.includes(l), onclick: (e) => {
+    chosen = l; grid.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === e.currentTarget)));
+  } }, l)));
+  grid.append(h('button', { type: 'button', class: 'rnd', onclick: (e) => {
+    chosen = free[Math.floor(Math.random() * free.length)];
+    grid.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x.textContent === chosen)));
+  } }, 'Al azar'));
+  const ok = await ask({ title: 'Elige la letra', text: 'Toca la letra de esta ronda.', ok: 'Empezar ronda', extra: grid });
+  return ok ? (chosen || free[Math.floor(Math.random() * free.length)]) : null;
 }
 function renderHall() {
   const online = S.players.filter((p) => p.online);

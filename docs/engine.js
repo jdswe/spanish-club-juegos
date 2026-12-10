@@ -91,6 +91,7 @@
           type: 'stop', phase: g.phase, letter: g.letter, categories: g.categories,
           stoppedBy: g.stoppedBy ? P(g.stoppedBy)?.name : null, endsAt: g.endsAt,
           mine: g.answers[pid] || {}, round: g.round, lastPoints: g.lastPoints,
+          pickLetter: g.opts?.letterMode === 'elegir', used: g.used,
         };
         if (g.phase === 'review' || g.phase === 'scored') {
           base.game.all = Object.entries(g.answers).map(([p, a]) => ({ pid: p, name: P(p)?.name || '?', answers: a }));
@@ -189,7 +190,8 @@
       const used = prev ? prev.used : [];
       const pool = D.STOP_LETTERS.filter((l) => !used.includes(l));
       const letters = pool.length ? pool : D.STOP_LETTERS;
-      const letter = letters[rand(letters.length)];
+      const chosen = String(opts.letter || '').toUpperCase();
+      const letter = /^[A-ZÑ]$/.test(chosen) && !used.includes(chosen) ? chosen : letters[rand(letters.length)];
       const seconds = Math.max(30, Math.min(300, Number(opts.seconds) || 120));
       const g = {
         type: 'stop', phase: 'writing', letter, categories: D.STOP_CATEGORIES,
@@ -375,7 +377,7 @@
           endGame();
           if (type === 'bingo') startBingo(o);
           else if (type === 'tienda') startTienda(o);
-          else if (type === 'stop') startStop(o, prev);
+          else if (type === 'stop') startStop({ ...o, letter: opts.letter }, prev);
           else if (type === 'novela') startNovela(o);
           if (!room.game) return;
           const g = room.game;

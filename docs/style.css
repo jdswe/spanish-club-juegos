@@ -435,3 +435,8 @@ button.game-tile:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--
 .seg button { flex: 1 1 auto; min-width: 56px; border: 2px solid var(--ink); background: var(--paper); border-radius: 12px; padding: 8px 10px; font-weight: 700; cursor: pointer; }
 .seg button[aria-checked="true"] { background: var(--sun); box-shadow: var(--lift-sm); }
 .round-tag { display: inline-block; background: var(--mist); border-radius: 999px; padding: 2px 12px; font-family: var(--body); font-size: 15px; font-weight: 800; vertical-align: middle; margin-left: 8px; }
+.letters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: -6px 0 20px; }
+.letters button { aspect-ratio: 1; border: 2px solid var(--ink); background: var(--paper); border-radius: 10px; font-family: var(--display); font-size: 22px; cursor: pointer; padding: 0; }
+.letters button[aria-checked="true"] { background: var(--chili); color: #fff; box-shadow: var(--lift-sm); }
+.letters button:disabled { opacity: .25; cursor: not-allowed; }
+.letters .rnd { grid-column: span 7; aspect-ratio: auto; padding: 8px; font-family: var(--body); font-size: 16px; font-weight: 800; }
