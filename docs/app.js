@@ -222,7 +222,7 @@ function setPresenter(on, quiet) {
   if (on && !quiet) toast('Modo presentador: tu cartón, tu lista y tu papel quedan ocultos. Ya puedes compartir pantalla.');
   if (S) { lastKey = ''; render(); }
 }
-$('#presentBtn').onclick = () => setPresenter(!presenter);
+$('#presentBtn').onclick = () => { if (S && isHost()) setPresenter(!presenter); };
 setPresenter(presenter, true);
 // el enlace público de la app (en pruebas locales también se muestra este)
 const PUBLIC_URL = 'https://jdswe.github.io/spanish-club-juegos/';
@@ -265,6 +265,14 @@ socket.on('state', (st) => {
 const isHost = () => S && S.hostPid === pid;
 
 function render() {
+  // solo el anfitrión puede presentar (poner el juego en pantalla grande)
+  const canPresent = isHost();
+  $('#presentBtn').classList.toggle('hidden', !canPresent);
+  if (!canPresent && presenter) {
+    presenter = false; localStorage.setItem('slc_presenter', '0');
+    document.body.classList.remove('presenter');
+    $('#presentBtn').setAttribute('aria-pressed', 'false'); $('#presentBtn .lbl').textContent = 'Presentar';
+  }
   renderPlayers(); renderHostBar(); renderTopic();
   const g = S.game;
   const key = (presenter ? 'P' : '') + (!g ? (S.podium ? 'podium' + S.podium.title + JSON.stringify(S.podium.rows) : 'hall') : g.type === 'stop' ? `stop${g.round}${g.phase}` : g.type === 'tienda' ? `tienda${g.phase}${g.done}` : g.type === 'novela' ? `novela${g.phase}` : 'x');
