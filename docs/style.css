@@ -356,3 +356,9 @@ button.game-tile:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--
 }
 @media (min-width: 981px) { .bingo-wrap.present { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
 .muted { color: var(--muted); }
+/* fondo: comida y cosas típicas flotando, muy suave */
+.floaters { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.floaters span { position: absolute; bottom: -60px; opacity: .3; animation: drift linear infinite; }
+@keyframes drift { from { transform: translateY(0) rotate(0); } to { transform: translateY(-115vh) rotate(200deg); } }
+.bar, .lobby, .room, .stripes { position: relative; z-index: 1; }
+.hero-sub .jala { display: block; margin-top: 2px; font-weight: 600; }

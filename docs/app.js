@@ -47,6 +47,14 @@ let S = null; // estado de la sala
 const socket = createSocket(pid);
 let muted = localStorage.getItem('slc_muted') === '1';
 
+// ---------- fondo: cosas típicas de cada país ----------
+(function floaters() {
+  // Colombia, Brasil, Argentina, México, Bolivia, Perú
+  const items = ['🫓', '☕', '🌺', '⚽', '🥥', '🦜', '🧉', '🥩', '🌮', '🌶️', '🌵', '🦙', '🏔️', '🌽', '🥔', '🎸', '🥁', '💃'];
+  const box = $('#floaters');
+  items.forEach((e, i) => box.append(h('span', { style: `left:${(i * 5.6 + Math.random() * 3) % 100}%;animation-duration:${26 + Math.random() * 18}s;animation-delay:${-Math.random() * 40}s;font-size:${22 + Math.random() * 16}px` }, e)));
+})();
+
 // ---------- confeti ----------
 const cv = $('#confetti'); const cx = cv.getContext('2d'); let parts = [];
 function confetti(n = 160) {
