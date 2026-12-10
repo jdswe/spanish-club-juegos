@@ -475,3 +475,19 @@ button.game-tile:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--
 .chat-card.rules li { margin: 3px 0; }
 .chat-card.rules li::marker { font-weight: 800; color: var(--jungle); }
 .chat-card .pt { font-style: italic; color: #0B7A52; border-top: 1px dashed rgba(15,163,107,.4); padding-top: 6px; margin-top: 8px; }
+
+/* ---------- chat ordenado en todos los tamaños ---------- */
+/* las 11 reacciones siempre en una sola fila, del mismo tamaño */
+.reacts { grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 0; margin-top: 8px; container-type: inline-size; }
+.reacts button { font-size: clamp(16px, 7cqi, 24px); padding: 4px 0; width: 100%; line-height: 1.2; }
+.reacts button:hover { background: var(--mist); }
+/* el aviso flotante sale arriba, para no tapar la caja de escribir */
+.toast { top: 84px; bottom: auto; transform: translate(-50%, -220%); }
+.toast.show { transform: translate(-50%, 0); }
+/* computador: el panel lateral ocupa el alto de la pantalla y el chat llena el espacio */
+@media (min-width: 981px) {
+  .side { height: calc(100vh - 110px); min-height: 560px; }
+  .side .chat { flex: 1 1 0; min-height: 300px; }
+  .side .msgs { flex: 1 1 0; min-height: 0; }
+}
+.chat-form input { min-width: 0; flex: 1; }
