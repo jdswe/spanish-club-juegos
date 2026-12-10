@@ -7,7 +7,8 @@
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max);
   const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-zñ0-9 ]/g, '').replace(/\s+/g, ' ').trim();
-  const AVATARS = ['🦜', '🐆', '🐸', '🦋', '🐢', '🦙', '🐬', '🌺', '☕', '🌽', '🎸', '🥑', '🌞', '🍍', '🐻', '🦊'];
+  const AVATAR_RE = /^s[0-5]h[0-6]c[0-5]e[0-2]t[0-5]a[0-5]$/;
+  const randomAvatar = () => `s${rand(6)}h${rand(7)}c${rand(6)}e${rand(3)}t${rand(6)}a0`;
   const NUM_F = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco'];
   const NUM_M = ['', 'un', 'dos', 'tres', 'cuatro', 'cinco'];
   const LINES = (() => {
@@ -61,7 +62,7 @@
     function view(pid) {
       const g = room.game;
       const base = {
-        code: room.code, me: pid, hostPid: room.hostPid, topic: room.topic, podium: room.podium || null,
+        code: room.code, me: pid, hostPid: room.hostPid, topic: room.topic, podium: room.podium || null, gameId: room.game?.id || null,
         players: Object.values(room.players).map(({ pid, name, avatar, score, online }) => ({ pid, name, avatar, score, online: !!online })),
         game: null,
       };
@@ -284,7 +285,7 @@
           return;
         }
         case 'react':
-          if (['👏', '😂', '❤️', '🎉', '🔥', '🇨🇴', '🇧🇷'].includes(args[0])) toAll('react', { emoji: args[0], name: me.name });
+          if (['👏', '😂', '❤️', '🎉', '🔥', '🇨🇴', '🇧🇷', '🇦🇷', '🇲🇽', '🇧🇴', '🇵🇪'].includes(args[0])) toAll('react', { emoji: args[0], name: me.name });
           return;
         case 'host': if (isHost(pid)) hostAction(pid, args[0], args[1] || {}); return;
         case 'bingoMark': return bingoMark(pid, args[0]);
@@ -316,7 +317,7 @@
       const name = clean(data.name, 20);
       pid = clean(pid, 40);
       if (!name || !pid) return ack?.({ error: 'Escribe tu nombre.' });
-      const avatar = AVATARS.includes(data.avatar) ? data.avatar : AVATARS[rand(AVATARS.length)];
+      const avatar = AVATAR_RE.test(data.avatar || '') ? data.avatar : randomAvatar();
       let p = P(pid); const isNew = !p;
       if (!p) { p = { pid, name, avatar, score: 0 }; room.players[pid] = p; }
       p.name = name; p.avatar = avatar; p.online = true;
@@ -330,7 +331,7 @@
       if (g?.type === 'stop' && !g.answers[pid]) g.answers[pid] = {};
       if (g?.type === 'novela' && !g.cast[pid] && g.phase === 'casting') castNovela(g, pid);
       ack?.({ ok: true, code: room.code, chat: room.chat });
-      if (isNew) sysMsg(`${avatar} ¡Bienvenido/a, ${name}!`);
+      if (isNew) sysMsg(`¡Bienvenido/a, ${name}! 👋`);
       broadcast();
     }
 
@@ -344,6 +345,7 @@
           else if (opts.type === 'stop') startStop(opts, prevStop);
           else if (opts.type === 'novela') startNovela(opts);
           room.podium = null;
+          if (room.game) room.game.id = Date.now();
           if (room.game) room.game.startScores = opts.type === 'stop' && prevStop ? prevStop.startScores : Object.fromEntries(Object.values(room.players).map((p) => [p.pid, p.score]));
           if (room.game && room.game.type !== room.lastHowTo) { howTo(room.game.type); room.lastHowTo = room.game.type; }
           break;
@@ -351,10 +353,10 @@
         case 'results': showResults(); break;
         case 'howto': if (room.game) howTo(room.game.type); break;
         case 'end': room.lastHowTo = null; room.podium = null; endGame(); sysMsg('De vuelta al salón 🏠'); break;
-        case 'topic': room.topic = D.TALK_TOPICS[rand(D.TALK_TOPICS.length)]; sysMsg(`💬 Tema de charla: ${room.topic}`); break;
+        case 'topic': room.topic = { kind: 'Tema de charla', text: D.TALK_TOPICS[rand(D.TALK_TOPICS.length)] }; sysMsg(`💬 Tema de charla: ${room.topic.text}`); break;
         case 'falseFriend': {
           const f = D.FALSE_FRIENDS[rand(D.FALSE_FRIENDS.length)];
-          room.topic = `🇧🇷↔🇨🇴 Falso amigo: «${f.es}» — ${f.tip}`; sysMsg(room.topic); break;
+          room.topic = { kind: 'Falso amigo', text: `«${f.es}»: ${f.tip}` }; sysMsg(`🇧🇷🇨🇴 Falso amigo ${room.topic.text}`); break;
         }
         case 'clearTopic': room.topic = null; break;
         case 'makeHost':

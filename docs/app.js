@@ -1,4 +1,4 @@
-/* Cliente – Spanish Languages Club 2026 */
+/* Cliente: Spanish Languages Club · Fiesta de despedida 2026 */
 const $ = (s, el = document) => el.querySelector(s);
 
 // ---------- helpers DOM seguros (todo texto va por textContent) ----------
@@ -14,40 +14,48 @@ function h(tag, attrs = {}, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   return el;
 }
+// avatar SVG: el código se valida con una expresión regular antes de dibujar
+function av(code, size = 40) { const s = h('span', { class: 'av' }); s.innerHTML = Avatar.svg(Avatar.RE.test(code || '') ? code : 's1h0c0e0t0a0', size); return s; }
 const fmt = (n) => '$' + Number(n).toLocaleString('es-CO');
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200); }
+
+// ---------- ventana propia (en vez de confirm/alert del navegador) ----------
+function ask({ title, text = '', ok = 'Aceptar', cancel = 'Cancelar', tone = 'sun', extra = null }) {
+  return new Promise((resolve) => {
+    const m = $('#modal'); const acts = $('#modalActions');
+    $('#modalTitle').textContent = title; $('#modalText').textContent = text;
+    const t = $('#modalText'); if (extra) t.append(extra);
+    acts.innerHTML = '';
+    const close = (v) => { m.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = (e) => { if (e.key === 'Escape') close(false); };
+    if (cancel) acts.append(h('button', { class: 'btn', onclick: () => close(false) }, cancel));
+    const okBtn = h('button', { class: `btn ${tone}`, onclick: () => close(true) }, ok);
+    acts.append(okBtn);
+    m.onclick = (e) => { if (e.target === m) close(false); };
+    document.addEventListener('keydown', onKey);
+    m.classList.remove('hidden'); okBtn.focus();
+  });
+}
 
 // ---------- identidad persistente ----------
 let pid = localStorage.getItem('slc_pid');
 if (!pid) { pid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); localStorage.setItem('slc_pid', pid); }
-const AVATARS = ['🦜', '🐆', '🐸', '🦋', '🐢', '🦙', '🐬', '🌺', '☕', '🌽', '🎸', '🥑', '🌞', '🍍', '🐻', '🦊'];
-let avatar = localStorage.getItem('slc_avatar') || AVATARS[Math.floor(Math.random() * AVATARS.length)];
+let avatar = localStorage.getItem('slc_avatar');
+if (!Avatar.RE.test(avatar || '')) avatar = Avatar.random();
 localStorage.setItem('slc_avatar', avatar);
 let S = null; // estado de la sala
 const socket = createSocket(pid);
 let muted = localStorage.getItem('slc_muted') === '1';
 
-// ---------- ambiente ----------
-(function decorate() {
-  const colors = ['#FCD116', '#003893', '#CE1126', '#009c3b', '#ffdf00', '#002776', '#ff5fa2', '#fff'];
-  const flags = $('#flags');
-  for (let i = 0; i < 34; i++) {
-    const x = (i / 33) * 100;
-    const y = 2 + 14 * Math.sin((x / 100) * Math.PI);
-    flags.append(h('div', { class: 'flag', style: `left:${x}%;top:${y}px;background:${colors[i % colors.length]};animation-delay:${-i * .3}s` }));
-  }
-  const items = ['☕', '🫓', '🌺', '⚽', '🎶', '🦜', '🥭', '🎉', '💛', '💚', '🇨🇴', '🇧🇷', '🌴', '🥁'];
-  const fl = $('#floaters');
-  for (let i = 0; i < 16; i++) fl.append(h('span', { style: `left:${Math.random() * 100}%;animation-duration:${14 + Math.random() * 16}s;animation-delay:${-Math.random() * 30}s` }, items[i % items.length]));
-})();
-
 // ---------- confeti ----------
 const cv = $('#confetti'); const cx = cv.getContext('2d'); let parts = [];
 function confetti(n = 160) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   cv.width = innerWidth; cv.height = innerHeight;
-  const col = ['#FCD116', '#003893', '#CE1126', '#009c3b', '#ffdf00', '#ff5fa2'];
-  for (let i = 0; i < n; i++) parts.push({ x: innerWidth / 2 + (Math.random() - .5) * 200, y: innerHeight / 3, vx: (Math.random() - .5) * 16, vy: -Math.random() * 14 - 4, r: 4 + Math.random() * 6, c: col[i % col.length], a: Math.random() * 6, life: 0 });
-  if (parts.length === n) requestAnimationFrame(tick);
+  const col = ['#FFC93C', '#E63946', '#0FA36B', '#3A86FF', '#FF5D8F', '#7D4FD1'];
+  const start = !parts.length;
+  for (let i = 0; i < n; i++) parts.push({ x: innerWidth / 2 + (Math.random() - .5) * 200, y: innerHeight / 3, vx: (Math.random() - .5) * 16, vy: -Math.random() * 14 - 4, r: 5 + Math.random() * 6, c: col[i % col.length], a: Math.random() * 6, life: 0 });
+  if (start) requestAnimationFrame(tick);
 }
 function tick() {
   cx.clearRect(0, 0, cv.width, cv.height);
@@ -66,65 +74,108 @@ function speak(text) {
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 
-// ---------- LOBBY ----------
-const avWrap = $('#avatars');
-AVATARS.forEach((a) => avWrap.append(h('button', { type: 'button', class: a === avatar ? 'on' : '', onclick: (e) => { avatar = a; localStorage.setItem('slc_avatar', a); [...avWrap.children].forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, a)));
+// ---------- 3D (Three.js) ----------
+let ball3d = null; let lastBallWord = '';
+function with3D(fn) { if (window.FX) fn(window.FX); else window.addEventListener('fx-ready', () => fn(window.FX), { once: true }); }
+with3D((FX) => FX.lobby($('#hero3d')));
+window.addEventListener('load', () => setTimeout(() => { if (!window.FX) $('#hero3d').classList.add('hidden'); }, 1500));
+
+// ---------- CREADOR DE AVATAR ----------
+const avState = Avatar.parse(avatar);
+function drawAvatarMaker() {
+  $('#avPreview').innerHTML = Avatar.svg(avatar, 150);
+  const box = $('#avOptions'); box.innerHTML = '';
+  for (const [k, opt] of Object.entries(Avatar.OPTIONS)) {
+    if (k === 'c' && avState.h === 6) continue; // sin pelo: no hay color
+    const step = (d) => { avState[k] = (avState[k] + d + opt.n) % opt.n; avatar = Avatar.encode(avState); localStorage.setItem('slc_avatar', avatar); drawAvatarMaker(); };
+    const sw = k === 's' ? Avatar.SKIN[avState.s] : k === 'c' ? Avatar.HAIRC[avState.c] : k === 't' ? Avatar.SHIRT[avState.t].fill : null;
+    box.append(h('div', { class: 'av-row' },
+      h('button', { type: 'button', 'aria-label': `${opt.label}: anterior`, onclick: () => step(-1) }, '‹'),
+      h('span', {}, sw ? h('i', { class: 'sw', style: `background:${sw}` }) : null, opt.names ? opt.names[avState[k]] : opt.label),
+      h('button', { type: 'button', 'aria-label': `${opt.label}: siguiente`, onclick: () => step(1) }, '›')));
+  }
+}
+$('#avRandom').onclick = () => { avatar = Avatar.random(); Object.assign(avState, Avatar.parse(avatar)); localStorage.setItem('slc_avatar', avatar); drawAvatarMaker(); };
+drawAvatarMaker();
+
+// ---------- ENTRADA ----------
 $('#nameInput').value = localStorage.getItem('slc_name') || '';
 const urlCode = new URLSearchParams(location.search).get('sala');
-$('#codeInput').value = (urlCode || localStorage.getItem('slc_code') || '').toUpperCase();
+$('#codeInput').value = (urlCode || '').toUpperCase();
 
 function join(create) {
   const name = $('#nameInput').value.trim();
   const code = $('#codeInput').value.trim().toUpperCase();
-  if (!name) return ($('#joinErr').textContent = '✍️ Escribe tu nombre primero.');
-  if (!create && !code) return ($('#joinErr').textContent = 'Escribe el código o crea una sala nueva.');
+  const err = $('#joinErr');
+  if (!name) { err.textContent = 'Escribe tu nombre para entrar.'; $('#nameInput').focus(); return; }
+  if (!create && !code) { err.textContent = 'Escribe el código de 4 letras o crea una sala nueva.'; $('#codeInput').focus(); return; }
   localStorage.setItem('slc_name', name);
   const btns = [$('#joinBtn'), $('#createBtn')]; btns.forEach((b) => (b.disabled = true));
-  $('#joinErr').textContent = ''; $('#joinErr').classList.add('muted'); $('#joinErr').textContent = create ? '🎉 Creando la sala…' : '🔎 Buscando la sala…';
+  err.classList.add('wait'); err.textContent = create ? 'Creando la sala…' : 'Buscando la sala…';
   socket.join({ name, avatar, code, create }).then((res) => {
-    btns.forEach((b) => (b.disabled = false)); $('#joinErr').classList.remove('muted');
-    if (res.error) { $('#joinErr').textContent = res.error; return; }
-    $('#joinErr').textContent = '';
+    btns.forEach((b) => (b.disabled = false)); err.classList.remove('wait');
+    if (res.error) { err.textContent = res.error; return; }
+    err.textContent = '';
     localStorage.setItem('slc_code', res.code);
+    sessionStorage.setItem('slc_in', res.code);
     history.replaceState(null, '', `?sala=${res.code}`);
-    $('#lobby').classList.add('hidden'); $('#roomView').classList.remove('hidden'); $('#roomBadge').classList.remove('hidden');
+    $('#lobby').classList.add('hidden'); $('#roomView').classList.remove('hidden'); $('#roomBadge').classList.remove('hidden'); $('#tabs').classList.remove('hidden');
     $('#roomCode').textContent = res.code;
-    $('#msgs').innerHTML = ''; res.chat.forEach(addMsg);
+    $('#msgs').innerHTML = ''; res.chat.forEach(addMsg); unread = 0; setTab('game');
   });
 }
 $('#joinBtn').onclick = () => join(false);
 $('#createBtn').onclick = () => join(true);
 $('#nameInput').addEventListener('keydown', (e) => e.key === 'Enter' && join(false));
 $('#codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && join(false));
-$('#leaveBtn').onclick = () => {
-  if (!confirm('¿Salir de la sala y volver al menú principal?')) return;
-  localStorage.removeItem('slc_code');
-  location.href = location.pathname; // sin ?sala= → menú principal
+function leaveRoom() { localStorage.removeItem('slc_code'); sessionStorage.removeItem('slc_in'); location.href = location.pathname; }
+$('#leaveBtn').onclick = async () => {
+  if (await ask({ title: '¿Salir de la sala?', text: 'Vuelves al inicio. Tus puntos quedan guardados si entras otra vez con el mismo código.', ok: 'Salir', cancel: 'Seguir jugando', tone: 'chili' })) leaveRoom();
 };
 $('#copyLink').onclick = async () => {
   const link = `${location.origin}${location.pathname}?sala=${S?.code || ''}`;
-  try { await navigator.clipboard.writeText(link); toast('🔗 ¡Enlace copiado! Compártelo con tus amigos.'); } catch { prompt('Copia este enlace:', link); }
+  try { await navigator.clipboard.writeText(link); toast('Enlace copiado. Compártelo en el chat de Teams.'); }
+  catch { ask({ title: 'Invita a tus amigos', text: 'Copia este enlace: ', ok: 'Listo', cancel: null, extra: h('b', {}, link) }); }
 };
-const setMuteIcon = () => ($('#muteBtn').textContent = muted ? '🔇' : '🔊');
+const ICON_ON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const setMuteIcon = () => { $('#muteBtn').innerHTML = muted ? ICON_OFF : ICON_ON; $('#muteBtn').setAttribute('aria-label', muted ? 'Activar voz del bingo' : 'Silenciar voz del bingo'); };
 setMuteIcon();
 $('#muteBtn').onclick = () => { muted = !muted; localStorage.setItem('slc_muted', muted ? '1' : '0'); setMuteIcon(); if (!muted) speak('¡Hola!'); };
 
-// volver a entrar solo si recargas la página
-if (urlCode && localStorage.getItem('slc_name') && urlCode.toUpperCase() === localStorage.getItem('slc_code')) join(false);
-socket.on('kicked', () => { alert('El anfitrión te sacó de la sala.'); localStorage.removeItem('slc_code'); location.href = location.pathname; });
+// volver a entrar solo al recargar la misma pestaña; un enlace nuevo solo llena el código
+if (urlCode && localStorage.getItem('slc_name') && sessionStorage.getItem('slc_in') === urlCode.toUpperCase()) join(false);
+socket.on('kicked', async () => {
+  await ask({ title: 'Saliste de la sala', text: 'El anfitrión te sacó de esta sala.', ok: 'Volver al inicio', cancel: null });
+  leaveRoom();
+});
+
+// ---------- PESTAÑAS (celular) ----------
+let unread = 0;
+const mobile = matchMedia('(max-width: 980px)');
+function setTab(t) {
+  document.body.dataset.tab = t;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  if (t === 'chat') { unread = 0; const box = $('#msgs'); box.scrollTop = box.scrollHeight; }
+  $('#chatBadge').textContent = unread; $('#chatBadge').classList.toggle('hidden', !unread);
+}
+document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+setTab('game');
 
 // ---------- CHAT ----------
-const QUICK = ['¡Hola a todos! 👋', '¡Qué chévere! 😎', '¡Bacano!', '¿Cómo se dice…?', '¡Buena esa! 👏', 'No entendí, ¿puedes repetir?', '¡Felicitaciones! 🎉', '¡Muchas gracias!', '¡Qué pena contigo!', 'Saudades… ¡digo, nostalgia! 🇧🇷'];
+const QUICK = ['¡Hola a todos!', '¡Qué chévere!', '¡Bacano!', '¿Cómo se dice…?', '¡Buena esa!', 'No entendí, ¿puedes repetir?', '¡Felicitaciones!', '¡Muchas gracias!', '¡Qué pena contigo!', 'Saudades… ¡digo, nostalgia!'];
 QUICK.forEach((q) => $('#quick').append(h('button', { type: 'button', onclick: () => socket.emit('chat', q) }, q)));
-['👏', '😂', '❤️', '🎉', '🔥', '🇨🇴', '🇧🇷'].forEach((e) => $('#reacts').append(h('button', { type: 'button', title: 'Reaccionar', onclick: () => socket.emit('react', e) }, e)));
+const REACTS = [['👏', 'Aplausos'], ['😂', 'Risa'], ['❤️', 'Amor'], ['🎉', 'Fiesta'], ['🔥', 'Fuego'], ['🇨🇴', 'Colombia'], ['🇧🇷', 'Brasil'], ['🇦🇷', 'Argentina'], ['🇲🇽', 'México'], ['🇧🇴', 'Bolivia'], ['🇵🇪', 'Perú']];
+REACTS.forEach(([e, n]) => $('#reacts').append(h('button', { type: 'button', title: n, 'aria-label': n, onclick: () => socket.emit('react', e) }, e)));
 $('#chatForm').onsubmit = (e) => { e.preventDefault(); const v = $('#chatInput').value.trim(); if (v) socket.emit('chat', v); $('#chatInput').value = ''; };
 function addMsg(m) {
   const box = $('#msgs');
   const stick = box.scrollTop + box.clientHeight > box.scrollHeight - 40;
-  box.append(m.sys ? h('div', { class: 'msg sys' + (m.howto ? ' howto' : '') }, m.text)
-    : h('div', { class: 'msg' + (m.pid === pid ? ' mine' : '') }, h('div', { class: 'who' }, `${m.avatar} ${m.name}`), m.text));
+  if (m.sys) box.append(h('div', { class: 'msg sys' + (m.howto ? ' howto' : '') }, m.howto ? h('div', { class: 'bubble' }, m.text) : m.text));
+  else box.append(h('div', { class: 'msg' + (m.pid === pid ? ' mine' : '') }, av(m.avatar, 28), h('div', { class: 'bubble' }, h('span', { class: 'who' }, m.name), m.text)));
   while (box.children.length > 150) box.firstChild.remove();
   if (stick) box.scrollTop = box.scrollHeight;
+  if (mobile.matches && document.body.dataset.tab !== 'chat' && !m.sys) { unread++; $('#chatBadge').textContent = unread; $('#chatBadge').classList.remove('hidden'); }
 }
 socket.on('chat', addMsg);
 socket.on('react', ({ emoji }) => { const s = h('span', { style: `left:${10 + Math.random() * 80}%` }, emoji); $('#floatReacts').append(s); setTimeout(() => s.remove(), 2500); });
@@ -132,26 +183,42 @@ socket.on('toast', toast);
 socket.on('speak', speak);
 socket.on('celebrate', () => confetti());
 
-// ---------- ESTADO ----------
-let lastKey = '';
 // ---------- MODO PRESENTADOR (para compartir pantalla en Teams) ----------
+let lastKey = '';
 let presenter = localStorage.getItem('slc_presenter') === '1';
 function setPresenter(on, quiet) {
   presenter = on; localStorage.setItem('slc_presenter', on ? '1' : '0');
   document.body.classList.toggle('presenter', on);
-  $('#presentBtn').textContent = on ? '📺 Salir de presentar' : '📺 Modo presentador';
-  if (on && !quiet) toast('📺 Modo presentador: tu cartón, lista y papel secreto quedan ocultos. ¡Ya puedes compartir pantalla!');
+  $('#presentBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
+  $('#presentBtn .lbl').textContent = on ? 'Presentando' : 'Presentar';
+  if (on && !quiet) toast('Modo presentador: tu cartón, tu lista y tu papel quedan ocultos. Ya puedes compartir pantalla.');
   if (S) { lastKey = ''; render(); }
 }
 $('#presentBtn').onclick = () => setPresenter(!presenter);
 setPresenter(presenter, true);
 const joinUrl = () => `${location.origin}${location.pathname}`.replace(/^https?:\/\//, '').replace(/\/$/, '');
 function joinStrip() {
-  return h('div', { class: 'join-strip' },
-    h('span', {}, '📱 Entra desde tu celular:'), h('b', { class: 'url' }, joinUrl()),
-    h('span', {}, 'Código de sala:'), h('b', { class: 'code' }, S.code));
+  return h('div', { class: 'join-strip' }, h('span', {}, 'Entra en'), h('b', { class: 'url' }, joinUrl()), h('span', {}, 'con el código'), h('b', { class: 'code' }, S.code));
 }
-socket.on('state', (st) => { S = st; render(); });
+
+// ---------- cuenta regresiva estilo concurso ----------
+let lastGameId = undefined;
+const GAME_NAMES = { bingo: 'Bingo', tienda: 'La Tienda', stop: 'Stop', novela: 'Telenovela' };
+function countdown(name) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const el = $('#countdown'); el.classList.remove('hidden');
+  const seq = ['3', '2', '1', '¡Ya!'];
+  seq.forEach((n, i) => setTimeout(() => { el.innerHTML = ''; el.append(h('b', {}, n), h('span', {}, name)); }, i * 700));
+  setTimeout(() => el.classList.add('hidden'), seq.length * 700);
+}
+
+socket.on('state', (st) => {
+  const isNewGame = lastGameId !== undefined && st.gameId && st.gameId !== lastGameId;
+  lastGameId = st.gameId || null;
+  S = st;
+  if (isNewGame) { countdown(GAME_NAMES[st.game?.type] || ''); setTab('game'); }
+  render();
+});
 const isHost = () => S && S.hostPid === pid;
 
 function render() {
@@ -174,13 +241,13 @@ function render() {
 function renderPlayers() {
   const ol = $('#players'); ol.innerHTML = '';
   [...S.players].sort((a, b) => b.score - a.score).forEach((p, i) => {
-    const medal = ['🥇', '🥈', '🥉'][i] || '';
     const tools = isHost() && p.pid !== pid ? h('span', { class: 'tools' },
-      h('button', { title: '+50 puntos (por hablar bien español)', onclick: () => socket.emit('host', 'points', { pid: p.pid, pts: 50 }) }, '⭐'),
-      p.online ? h('button', { title: 'Hacer anfitrión/a', onclick: () => socket.emit('host', 'makeHost', { pid: p.pid }) }, '🎙️') : null,
-      h('button', { title: 'Sacar de la sala', onclick: () => confirm(`¿Sacar a ${p.name}?`) && socket.emit('host', 'kick', { pid: p.pid }) }, '✖')) : null;
+      h('button', { title: '+50 puntos por hablar bien en español', onclick: () => socket.emit('host', 'points', { pid: p.pid, pts: 50 }) }, '+50'),
+      p.online ? h('button', { title: `Pasarle el rol de anfitrión a ${p.name}`, onclick: () => socket.emit('host', 'makeHost', { pid: p.pid }) }, '🎙️') : null,
+      h('button', { title: `Sacar a ${p.name}`, onclick: async () => { if (await ask({ title: `¿Sacar a ${p.name}?`, text: 'Sale de la sala ahora. Puede volver a entrar con el código.', ok: 'Sacar', tone: 'chili' })) socket.emit('host', 'kick', { pid: p.pid }); } }, '✕')) : null;
     ol.append(h('li', { class: (p.pid === pid ? 'me ' : '') + (p.online ? '' : 'off') },
-      h('span', { class: 'av' }, p.avatar), h('span', { class: 'nm' }, `${medal} ${p.name}`, p.pid === S.hostPid ? h('span', { class: 'crown', title: 'Anfitrión/a' }, ' 🎙️') : null),
+      h('span', { class: 'pos' }, i + 1), av(p.avatar, 34),
+      h('span', { class: 'nm' }, p.name, p.pid === S.hostPid ? h('span', { class: 'host-mark' }, 'anfitrión') : null),
       tools, h('span', { class: 'sc' }, p.score)));
   });
 }
@@ -188,9 +255,10 @@ function renderPlayers() {
 function renderTopic() {
   const t = $('#topic');
   if (!S.topic) return t.classList.add('hidden');
+  const tp = typeof S.topic === 'string' ? { kind: 'Tema', text: S.topic } : S.topic;
   t.classList.remove('hidden'); t.innerHTML = '';
-  t.append(h('span', {}, S.topic));
-  if (isHost()) t.append(h('button', { title: 'Quitar', onclick: () => socket.emit('host', 'clearTopic') }, '✖'));
+  t.append(h('span', { class: 'tag' }, tp.kind), h('span', {}, tp.text));
+  if (isHost()) t.append(h('button', { title: 'Quitar tema', 'aria-label': 'Quitar tema', onclick: () => socket.emit('host', 'clearTopic') }, '✕'));
 }
 
 function renderHostBar() {
@@ -199,156 +267,171 @@ function renderHostBar() {
   bar.classList.remove('hidden'); bar.innerHTML = '';
   const g = S.game;
   const b = (txt, cls, fn, title) => h('button', { class: `btn small ${cls}`, onclick: fn, title }, txt);
-  bar.append(h('span', { class: 'lbl' }, '🎙️ Anfitrión:'));
+  bar.append(h('span', { class: 'who' }, '🎙️ Tú diriges'));
   if (!g) {
-    if (S.podium) bar.append(b('🏠 Volver al salón', 'white', () => socket.emit('host', 'end')));
+    if (S.podium) bar.append(b('Volver al salón', '', () => socket.emit('host', 'end')));
     bar.append(
-      b('🎱 Bingo', 'blue', () => socket.emit('host', 'start', { type: 'bingo', showWords: $('#optWords')?.checked })),
-      b('🛒 La Tienda', 'green', () => socket.emit('host', 'start', { type: 'tienda', showDigits: $('#optDigits')?.checked })),
-      b('✋ Stop', 'red', () => socket.emit('host', 'start', { type: 'stop', seconds: 120 })),
-      b('🎭 Telenovela', 'white', () => socket.emit('host', 'start', { type: 'novela', minutes: 5 })),
-      h('label', { title: 'Mostrar la palabra escrita debajo del dibujo (más fácil)' }, h('input', { type: 'checkbox', id: 'optWords' }), 'Bingo fácil'),
-      h('label', { title: 'Mostrar el precio también en números (más fácil)' }, h('input', { type: 'checkbox', id: 'optDigits' }), 'Tienda fácil'));
+      h('label', { class: 'toggle', title: 'Muestra la palabra escrita debajo del dibujo' }, h('input', { type: 'checkbox', id: 'optWords', checked: localStorage.getItem('slc_optWords') === '1', onchange: (e) => localStorage.setItem('slc_optWords', e.target.checked ? '1' : '0') }), 'Bingo fácil'),
+      h('label', { class: 'toggle', title: 'Muestra el precio también en números' }, h('input', { type: 'checkbox', id: 'optDigits', checked: localStorage.getItem('slc_optDigits') === '1', onchange: (e) => localStorage.setItem('slc_optDigits', e.target.checked ? '1' : '0') }), 'Tienda fácil'));
   } else {
-    if (g.type === 'bingo' && g.phase === 'playing') bar.append(b('📣 Cantar palabra', 'yellow', () => socket.emit('host', 'bingoCall')), b(g.auto ? '⏸️ Pausar automático' : '▶️ Automático (10 s)', 'white', () => socket.emit('host', 'bingoAuto', { seconds: 10 })));
-    if (g.type === 'tienda' && g.phase === 'playing') bar.append(b('🔒 Cerrar la tienda', 'white', () => socket.emit('host', 'tiendaEnd')));
-    if (g.type === 'tienda' && g.phase === 'over') bar.append(b('🔁 Otra ronda', 'green', () => socket.emit('host', 'start', { type: 'tienda' })));
-    if (g.type === 'bingo' && g.phase === 'over') bar.append(b('🔁 Otro bingo', 'blue', () => socket.emit('host', 'start', { type: 'bingo', showWords: g.showWords })));
-    if (g.type === 'stop' && g.phase === 'writing') bar.append(b('⏰ ¡Tiempo!', 'white', () => socket.emit('host', 'stopForce')));
-    if (g.type === 'stop' && g.phase === 'review') bar.append(b('🧮 Calcular puntos', 'yellow', () => socket.emit('host', 'stopScore')));
-    if (g.type === 'stop' && g.phase === 'scored') bar.append(b('🔁 Siguiente letra', 'red', () => socket.emit('host', 'start', { type: 'stop', seconds: 120 })));
-    if (g.type === 'novela' && g.phase === 'casting') bar.append(b('🎬 ¡Acción!', 'yellow', () => socket.emit('host', 'novelaAction')));
-    if (g.type === 'novela' && g.phase === 'acting') bar.append(b('🗳️ Terminar y votar', 'yellow', () => socket.emit('host', 'novelaVote')));
-    if (g.type === 'novela' && g.phase === 'voting') bar.append(b('🏆 Ver ganador', 'yellow', () => socket.emit('host', 'novelaResults')));
-    if (g.type === 'novela' && g.phase === 'results') bar.append(b('🔁 Otra escena', 'white', () => socket.emit('host', 'start', { type: 'novela', minutes: 5 })));
-    bar.append(b('🏆 Terminar y mostrar resultados', 'yellow', () => socket.emit('host', 'results')));
-    bar.append(b('❓ Reglas al chat', 'white', () => socket.emit('host', 'howto')));
-    bar.append(b('🏠 Volver al salón', 'white', () => socket.emit('host', 'end')));
+    if (g.type === 'bingo' && g.phase === 'playing') bar.append(b('Cantar palabra', 'sun', () => socket.emit('host', 'bingoCall')), b(g.auto ? 'Pausar automático' : 'Automático cada 10 s', '', () => socket.emit('host', 'bingoAuto', { seconds: 10 })));
+    if (g.type === 'bingo' && g.phase === 'over') bar.append(b('Otro bingo', 'sky', () => socket.emit('host', 'start', { type: 'bingo', showWords: g.showWords })));
+    if (g.type === 'tienda' && g.phase === 'playing') bar.append(b('Cerrar la tienda', '', () => socket.emit('host', 'tiendaEnd')));
+    if (g.type === 'tienda' && g.phase === 'over') bar.append(b('Otra ronda', 'jungle', () => socket.emit('host', 'start', { type: 'tienda', showDigits: g.showDigits })));
+    if (g.type === 'stop' && g.phase === 'writing') bar.append(b('¡Tiempo!', '', () => socket.emit('host', 'stopForce')));
+    if (g.type === 'stop' && g.phase === 'review') bar.append(b('Calcular puntos', 'sun', () => socket.emit('host', 'stopScore')));
+    if (g.type === 'stop' && g.phase === 'scored') bar.append(b('Siguiente letra', 'chili', () => socket.emit('host', 'start', { type: 'stop', seconds: 120 })));
+    if (g.type === 'novela' && g.phase === 'casting') bar.append(b('¡Acción!', 'sun', () => socket.emit('host', 'novelaAction')));
+    if (g.type === 'novela' && g.phase === 'acting') bar.append(b('Terminar y votar', 'sun', () => socket.emit('host', 'novelaVote')));
+    if (g.type === 'novela' && g.phase === 'voting') bar.append(b('Ver ganador', 'sun', () => socket.emit('host', 'novelaResults')));
+    if (g.type === 'novela' && g.phase === 'results') bar.append(b('Otra escena', '', () => socket.emit('host', 'start', { type: 'novela', minutes: 5 })));
+    bar.append(h('span', { class: 'sep' }), b('🏆 Mostrar resultados', 'sun', () => socket.emit('host', 'results')), b('Reglas al chat', '', () => socket.emit('host', 'howto')), b('Volver al salón', '', () => socket.emit('host', 'end')));
   }
-  bar.append(b('💬 Tema de charla', 'white', () => socket.emit('host', 'topic')), b('🇧🇷↔🇨🇴 Falso amigo', 'white', () => socket.emit('host', 'falseFriend')));
+  bar.append(h('span', { class: 'sep' }), b('Tema de charla', '', () => socket.emit('host', 'topic')), b('Falso amigo', '', () => socket.emit('host', 'falseFriend')));
 }
 
-// ---------- SALÓN ----------
+// ---------- SALÓN (estilo concurso: código grande y la gente llegando) ----------
+const startGame = (type) => {
+  const opts = { type };
+  if (type === 'bingo') opts.showWords = localStorage.getItem('slc_optWords') === '1';
+  if (type === 'tienda') opts.showDigits = localStorage.getItem('slc_optDigits') === '1';
+  if (type === 'stop') opts.seconds = 120;
+  if (type === 'novela') opts.minutes = 5;
+  socket.emit('host', 'start', opts);
+};
 function renderHall() {
-  const n = S.players.filter((p) => p.online).length;
-  return h('div', { class: 'card hall' },
-    presenter ? h('div', { class: 'big-join' }, h('div', {}, '📱 Abre en tu celular o computador:'), h('div', { class: 'url' }, joinUrl()),
-      h('div', {}, 'y escribe el código'), h('div', { class: 'code' }, S.code), h('div', { class: 'muted' }, '🇧🇷 Abra o link no celular e digite o código da sala.')) : null,
-    h('div', { class: 'big-emoji' }, '🇨🇴 🎉 🇧🇷'),
-    h('h2', {}, '¡Fiesta de despedida! Gracias por este año 💛💚'),
-    h('p', { class: 'sub' }, `Hay ${n} persona${n === 1 ? '' : 's'} conectada${n === 1 ? '' : 's'}. ${isHost() ? 'Elige un juego arriba 👆' : 'Esperando a que el/la anfitrión/a elija un juego… mientras tanto, ¡charlen! 💬'}`),
-    h('div', { class: 'pick' },
-      h('div', { class: 'opt o-bingo' }, h('span', {}, '🎱'), h('b', {}, 'Bingo'), 'Escucha la palabra y marca el dibujo.'),
-      h('div', { class: 'opt o-tienda' }, h('span', {}, '🛒'), h('b', {}, 'La Tienda'), 'Compra tu lista con pesos colombianos.'),
-      h('div', { class: 'opt o-stop' }, h('span', {}, '✋'), h('b', {}, 'Stop'), 'Una letra, muchas categorías. ¡Rápido!')),
-    h('div', { class: 'pick', style: 'grid-template-columns:1fr' },
-      h('div', { class: 'opt', style: 'background:linear-gradient(135deg,#ff5fa2,#8e2de2)' }, h('span', {}, '🎭'), h('b', {}, 'Escena de telenovela'), 'Recibe un papel dramático, actúa con tus frases secretas y gana el premio a la mejor actuación.')),
-    h('div', { class: 'rules' },
-      h('b', {}, '📱 ¿Cómo funciona?'),
-      h('ol', { style: 'margin:6px 0 0;padding-left:20px' },
-        h('li', {}, 'Cada persona juega en su propio celular o computador, con su propia pantalla: su cartón, su lista o su papel.'),
-        h('li', {}, 'Todos entran a la misma sala con el código (arriba) o con el enlace del botón 🔗 Invitar.'),
-        h('li', {}, 'El/la anfitrión/a 🎙️ elige el juego. Cuando empieza, las instrucciones aparecen aquí y en el chat 💬.'),
-        h('li', {}, 'Los puntos se suman en vivo en la tabla 🏆. ¡Usen el chat para hablar en español!')),
-      h('i', { class: 'muted' }, '🇧🇷 Cada um joga na sua própria tela. Entrem na mesma sala, o anfitrião escolhe o jogo e as instruções aparecem no chat.'))); 
+  const online = S.players.filter((p) => p.online);
+  const host = isHost();
+  const tiles = [
+    ['bingo', '🎱', 'Bingo', 'Escucha la palabra y márcala en tu cartón.'],
+    ['tienda', '🛒', 'La Tienda', 'Compra tu lista con pesos colombianos.'],
+    ['stop', '✋', 'Stop', 'Una letra y muchas categorías. ¡Rápido!'],
+    ['novela', '🎭', 'Telenovela', 'Recibe un papel secreto y actúa con drama.'],
+  ].map(([t, ic, name, desc]) => h(host ? 'button' : 'div', { class: `game-tile t-${t}`, onclick: host ? () => startGame(t) : null, title: host ? `Empezar ${name}` : null },
+    h('span', { class: 'ic' }, ic), h('b', {}, name), h('span', {}, desc)));
+  return h('div', { class: 'board hall' },
+    host || presenter ? h('div', { class: 'stage-join' },
+      h('div', { class: 'step' }, 'Abre en tu celular', h('div', { class: 'url' }, joinUrl())),
+      h('div', { class: 'big-code' }, S.code),
+      h('div', { class: 'step' }, 'y escribe este código', h('div', { lang: 'pt', style: 'opacity:.75;font-size:15px' }, 'Abra o link e digite o código'))) : null,
+    h('p', { class: 'count' }, `${online.length} ${online.length === 1 ? 'persona conectada' : 'personas conectadas'}`),
+    h('div', { class: 'waiting' }, online.map((p) => h('div', { class: 'pl' }, av(p.avatar, 64), p.name))),
+    h('h2', {}, host ? 'Elige un juego' : 'Esperando a que el anfitrión elija un juego'),
+    h('p', { class: 'lead', style: 'margin:0 auto' }, host ? 'Toca un juego para empezar. Todos lo verán en su pantalla.' : 'Mientras tanto, charla en español en el chat.'),
+    h('div', { class: 'games' }, tiles),
+    h('div', { class: 'how' },
+      h('h3', {}, '¿Cómo funciona?'),
+      h('ol', {},
+        h('li', {}, 'Cada persona juega en su propio celular o computador: su cartón, su lista o su papel.'),
+        h('li', {}, 'Todos entran a la misma sala con el código o con el enlace de la sala (arriba).'),
+        h('li', {}, 'El anfitrión elige el juego. Las reglas aparecen aquí y en el chat.'),
+        h('li', {}, 'Los puntos se suman en vivo. ¡Hablen en español!')),
+      h('p', { lang: 'pt', class: 'meta' }, 'Cada um joga na sua própria tela. O anfitrião escolhe o jogo e as regras aparecem no chat.')));
 }
 
 // ---------- RESULTADOS (podio) ----------
 function renderPodium(pd) {
-  const top = pd.rows.filter((x) => x.gained > 0).slice(0, 3); const r = top; const order = [r[1], r[0], r[2]];
-  const podium = h('div', { class: 'podium' }, order.map((x, i) => x ? h('div', { class: `step s${[2, 1, 3][i]}` },
-    h('div', { class: 'pav' }, x.avatar), h('div', { class: 'pname' }, x.name), h('div', { class: 'ppts' }, `+${x.gained}`),
-    h('div', { class: 'block' }, ['🥈', '🥇', '🥉'][i])) : h('div', { class: 'step empty' })));
+  const top = pd.rows.filter((x) => x.gained > 0).slice(0, 3); const order = [top[1], top[0], top[2]];
+  const podium = h('div', { class: 'podium' }, order.map((x, i) => x ? h('div', { class: `pstep s${[2, 1, 3][i]}` },
+    av(x.avatar, [72, 96, 64][i]), h('div', { class: 'pname' }, x.name), h('div', { class: 'ppts' }, `+${x.gained}`),
+    h("div", { class: "pblock" }, [2, 1, 3][i])) : h("div", { class: "pstep" })));
   const rest = pd.rows.filter((x) => !top.includes(x));
-  return h('div', { class: 'card results' },
-    h('h2', {}, `🏆 Resultados · ${pd.title}`),
-    h('p', { class: 'sub' }, `${pd.rounds ? `${pd.rounds} ronda${pd.rounds > 1 ? 's' : ''} · ` : ''}Puntos ganados en este juego. ¡Felicitaciones a todos! 👏`, h('br'), h('i', {}, '🇧🇷 Parabéns a todos!')),
-    podium,
-    !top.length ? h('p', { class: 'sub' }, 'Nadie sumó puntos esta vez… ¡a la próxima! 💪') : null,
-    rest.length ? h('ol', { class: 'rest', start: top.length + 1 }, rest.map((x) => h('li', {}, `${x.avatar} ${x.name}`, h('span', {}, `+${x.gained}`)))) : null,
-    h('p', { class: 'muted', style: 'text-align:center' }, 'La tabla 🏆 de la derecha muestra el puntaje total de la fiesta.'));
+  return h('div', { class: 'board results' },
+    h('h2', {}, `Resultados de ${pd.title}`),
+    h('p', { class: 'lead', style: 'margin:0 auto' }, `${pd.rounds ? `${pd.rounds} ${pd.rounds > 1 ? 'rondas' : 'ronda'}. ` : ''}Puntos ganados en este juego. ¡Felicitaciones a todos!`, h('span', { lang: 'pt' }, 'Parabéns a todos!')),
+    podium, h('div', { class: 'podium-floor' }),
+    !top.length ? h('p', { class: 'lead' }, 'Nadie sumó puntos esta vez. ¡A la próxima!') : null,
+    rest.length ? h('ol', { class: 'rest', start: top.length + 1 }, rest.map((x) => h('li', {}, av(x.avatar, 28), x.name, h('span', {}, `+${x.gained}`)))) : null,
+    h('p', { class: 'meta' }, 'La tabla de puntajes muestra el total de la fiesta.'));
 }
 
 // ---------- BINGO ----------
+function callerBox(g) {
+  const slot = h('div', { class: 'ball-slot' });
+  if (g.last) {
+    if (window.FX) {
+      if (!ball3d) ball3d = window.FX.ball();
+      slot.append(ball3d.el);
+      if (lastBallWord !== g.last.es) { lastBallWord = g.last.es; requestAnimationFrame(() => ball3d.show(g.last.es, g.last.emoji, g.called.length)); }
+    } else slot.append(h('div', { class: 'ball-2d' }, h('i', {}, g.last.emoji)));
+  } else slot.append(h('div', { class: 'ball-2d' }, h('i', {}, '?')));
+  return h('div', { class: 'caller' },
+    h('div', { class: 'cap' }, g.last ? `Palabra ${g.called.length}` : 'Todavía no hay palabras'),
+    slot,
+    h('div', { class: 'now' }, g.last ? g.last.es : (isHost() ? 'Toca «Cantar palabra»' : 'Esperando al anfitrión…')),
+    g.last ? h('button', { class: 'again', onclick: () => speak(g.last.es) }, 'Escuchar otra vez') : null);
+}
 function renderBingo(g) {
+  const winners = g.winners.length ? h('p', { class: 'winners' }, `¡BINGO! ${g.winners.join(', ')}`) : null;
+  const called = h('div', { class: 'called' }, [...g.called].reverse().map((w) => h('span', {}, `${w.emoji} ${w.es}`)));
+  const meta = h('p', { class: 'meta' }, `Cantadas: ${g.called.length}. Quedan: ${g.remaining}.`);
   if (presenter) {
-    return h('div', { class: 'card' },
-      h('h2', {}, '🎱 Bingo de palabras'),
-      h('p', { class: 'sub' }, 'Escuchen la palabra y márquenla en su cartón (en su celular). ¡Línea completa = BINGO!', h('br'), h('i', {}, '🇧🇷 Ouçam a palavra e marquem no cartão do celular.')),
-      h('div', { class: 'caller stage-caller' }, h('div', { class: 'lbl' }, 'Palabra cantada'),
-        h('div', { class: 'now' }, g.last ? g.last.es : '…'),
-        g.last ? h('button', { class: 'ghost', onclick: () => speak(g.last.es) }, '🔊 Repetir') : h('div', { class: 'lbl' }, 'Presiona «Cantar palabra» para empezar')),
-      g.winners.length ? h('p', { class: 'winners' }, '🏆 ¡BINGO! ', g.winners.join(' · ')) : null,
-      h('p', { class: 'muted', style: 'margin:12px 0 0' }, `Cantadas: ${g.called.length} · Quedan: ${g.remaining}`),
-      h('div', { class: 'called big' }, [...g.called].reverse().map((w) => h('span', {}, w.es))),
-      g.phase === 'over' ? h('p', { class: 'sub' }, '🏁 ¡Juego terminado!') : null);
+    return h('div', { class: 'board' },
+      h('h2', {}, 'Bingo de palabras'),
+      h('p', { class: 'lead' }, 'Escuchen la palabra y márquenla en el cartón de su celular. Una línea completa es ¡BINGO!', h('span', { lang: 'pt' }, 'Ouçam a palavra e marquem no cartão do celular.')),
+      h('div', { class: 'bingo-wrap present' }, callerBox(g), h('div', {}, winners, meta, called)),
+      g.phase === 'over' ? h('p', { class: 'winners' }, 'Juego terminado') : null);
   }
   const card = h('div', { class: 'bcard' });
   g.card.forEach((c, i) => {
-    if (c.free) return card.append(h('div', { class: 'cell free' }, '⭐', h('small', {}, 'LIBRE')));
-    card.append(h('div', { class: 'cell' + (g.marks.includes(i) ? ' on' : ''), onclick: (e) => {
+    if (c.free) return card.append(h('div', { class: 'cell free' }, 'LIBRE'));
+    card.append(h('button', { class: 'cell' + (g.marks.includes(i) ? ' on' : ''), 'aria-label': c.es, onclick: (e) => {
       if (g.called.some((w) => w.es === c.es)) e.currentTarget.classList.add('on'); // se pinta al instante
       socket.emit('bingoMark', i);
     }, title: g.showWords ? c.es : '' }, c.emoji, g.showWords ? h('small', {}, c.es) : null));
   });
-  const called = h('div', { class: 'called' }, [...g.called].reverse().map((w) => h('span', {}, `${w.emoji} ${w.es}`)));
-  return h('div', { class: 'card' },
-    h('h2', {}, '🎱 Bingo de palabras'),
-    h('p', { class: 'sub' }, 'Escucha (o lee) la palabra en español y marca el dibujo en tu cartón. Línea horizontal, vertical o diagonal = ¡BINGO!', h('br'), h('i', {}, '🇧🇷 Ouça a palavra em espanhol e marque o desenho.')),
+  return h('div', { class: 'board' },
+    h('h2', {}, 'Bingo de palabras'),
+    h('p', { class: 'lead' }, 'Escucha la palabra en español y toca su dibujo. Línea horizontal, vertical o diagonal: ¡BINGO!', h('span', { lang: 'pt' }, 'Ouça a palavra em espanhol e marque o desenho.')),
     h('div', { class: 'bingo-wrap' },
       h('div', {}, h('div', { class: 'bhead' }, ...'BINGO'.split('').map((l) => h('span', {}, l))), card,
-        g.phase === 'playing' ? h('button', { class: 'btn yellow big', style: 'width:100%;margin-top:14px', onclick: () => socket.emit('bingoClaim') }, '¡BINGO! 🎉') : h('p', { class: 'sub', style: 'margin-top:14px' }, '🏁 ¡Juego terminado!')),
-      h('div', {},
-        h('div', { class: 'caller' }, h('div', { class: 'lbl' }, 'Palabra cantada'), h('div', { class: 'now' }, g.last ? g.last.es : '…'),
-          g.last ? h('button', { class: 'ghost small', onclick: () => speak(g.last.es) }, '🔊 Repetir') : h('div', { class: 'lbl' }, 'Esperando al anfitrión…')),
-        g.winners.length ? h('p', {}, h('b', {}, '🏆 Ganadores: '), g.winners.join(', ')) : null,
-        h('p', { class: 'muted', style: 'margin:10px 0 0' }, `Cantadas: ${g.called.length} · Quedan: ${g.remaining}`),
-        called)));
+        g.phase === 'playing' ? h('button', { class: 'btn sun big block', style: 'margin-top:16px', onclick: () => socket.emit('bingoClaim') }, '¡BINGO!') : h('p', { class: 'winners' }, 'Juego terminado')),
+      h('div', {}, callerBox(g), winners, meta, called)));
 }
 
 // ---------- LA TIENDA ----------
 let cart = {}; let totalInput = ''; let cartGame = '';
+const SAY = h('div', { class: 'note' }, h('b', {}, 'Practica en voz alta: '), '«Buenas, vecino. ¿Me regala…?», «¿Cuánto vale…?», «¿Me da la cuenta, por favor?»', h('span', { lang: 'pt', style: 'display:block' }, '"¿Me regala…?" é a forma colombiana educada de pedir algo.'));
 function renderTienda(g) {
+  const title = h('h2', {}, 'La tienda de doña Nataly y don José');
   if (presenter) {
     const shelf = h('div', { class: 'shelf' }, D.SHOP_ITEMS.map((it) => h('div', { class: 'item' },
       h('div', { class: 'em' }, it.emoji), h('div', { class: 'nm' }, it.one), h('div', { class: 'pr' }, D.pesos(it.price), g.showDigits ? h('div', {}, fmt(it.price)) : null))));
-    return h('div', { class: 'card' }, h('div', { class: 'awning' }),
-      h('h2', {}, '🛒 La Tienda de Doña Nataly y Don José'),
-      h('p', { class: 'sub' }, 'Cada uno tiene su propia lista en el celular. ¡Compren exactamente eso, sumen y paguen!', h('br'), h('i', {}, '🇧🇷 Cada um tem sua lista no celular. Comprem, somem e paguem!')),
-      h('div', { class: 'say finishers-big' }, finishersNode(g)),
-      g.phase === 'over' ? h('p', {}, h('b', {}, '🔒 La tienda cerró. ¡Gracias por su compra!')) : null,
-      h('div', { class: 'say' }, h('b', {}, '🗣️ Practiquen en voz alta: '), '«Buenas, vecino. ¿Me regala…?» · «¿Cuánto vale…?» · «¿Me da la cuenta, por favor?»'),
-      h('h3', {}, '🏪 Productos y precios'), shelf);
+    return h('div', { class: 'board' }, h('div', { class: 'awning' }), title,
+      h('p', { class: 'lead' }, 'Cada uno tiene su propia lista en el celular. Compren exactamente eso, sumen y paguen.', h('span', { lang: 'pt' }, 'Cada um tem sua lista no celular. Comprem, somem e paguem!')),
+      h('div', { class: 'note paid' }, finishersNode(g)),
+      g.phase === 'over' ? h('p', { class: 'winners' }, 'La tienda cerró. ¡Gracias por su compra!') : null,
+      SAY.cloneNode(true), h('h3', {}, 'Productos y precios'), shelf);
   }
   const gameId = g.list.map((l) => l.id + l.qty).join();
   if (gameId !== cartGame) { cart = {}; totalInput = ''; cartGame = gameId; }
   const shelf = h('div', { class: 'shelf' });
-  D.SHOP_ITEMS.map(({ id, emoji, one, price }) => ({ id, emoji, name: one, priceWords: D.pesos(price), price: g.showDigits ? price : null })).forEach((it) => {
-    const q = cart[it.id] || 0;
-    shelf.append(h('div', { class: 'item' + (q ? ' in' : ''), 'data-id': it.id },
-      h('div', { class: 'em' }, it.emoji), h('div', { class: 'nm' }, it.name),
-      h('div', { class: 'pr' }, it.priceWords, it.price ? h('div', {}, fmt(it.price)) : null),
+  D.SHOP_ITEMS.forEach(({ id, emoji, one, price }) => {
+    const q = cart[id] || 0;
+    shelf.append(h('div', { class: 'item' + (q ? ' in' : ''), 'data-id': id },
+      h('div', { class: 'em' }, emoji), h('div', { class: 'nm' }, one),
+      h('div', { class: 'pr' }, D.pesos(price), g.showDigits ? h('div', {}, fmt(price)) : null),
       g.done || g.phase !== 'playing' ? null : h('div', { class: 'qty' },
-        h('button', { onclick: () => setQty(it.id, -1) }, '−'), h('b', { class: 'q' }, q), h('button', { onclick: () => setQty(it.id, 1) }, '+'))));
+        h('button', { 'aria-label': `Quitar ${one}`, onclick: () => setQty(id, -1) }, '−'), h('b', { class: 'q' }, q), h('button', { 'aria-label': `Agregar ${one}`, onclick: () => setQty(id, 1) }, '+'))));
   });
   const side = h('div', {},
-    h('div', { class: 'list' }, h('h3', {}, '📝 Mi lista de compras'),
+    h('div', { class: 'list' }, h('h3', {}, 'Mi lista de compras'),
       h('ul', {}, g.list.map((l) => h('li', {}, `${l.emoji} ${l.text}`))),
       h('div', { class: 'budget' }, h('b', {}, 'Presupuesto: '), g.budgetWords)),
-    g.done ? h('div', { class: 'say' }, h('b', {}, `✅ ¡Compra lista! Terminaste de ${g.place}º.`), h('br'), 'Ahora ayuda a tus compañeros en el chat 😉')
+    g.done ? h('div', { class: 'note paid' }, h('b', {}, `¡Compra lista! Terminaste en el puesto ${g.place}.`), ' Ahora ayuda a tus compañeros en el chat.')
       : g.phase === 'playing' ? h('div', { class: 'pay' },
-        h('label', {}, '🧮 ¿Cuánto es el total? (en números)', h('input', { id: 'totalIn', inputmode: 'numeric', placeholder: 'Ej: 12500', value: totalInput, oninput: (e) => (totalInput = e.target.value) })),
-        h('button', { class: 'btn green', style: 'width:100%;margin-top:8px', onclick: () => socket.emit('tiendaBuy', cart, Number(String(totalInput).replace(/\D/g, ''))) }, '💳 Pagar')) : null,
-    h('div', { class: 'say' }, h('b', {}, '🗣️ Practica en voz alta:'), h('br'), '«Buenas, vecino. ¿Me regala…?»', h('br'), '«¿Cuánto vale…?» · «¿Me da la cuenta, por favor?»', h('br'), h('i', { class: 'muted' }, '🇧🇷 "¿Me regala…?" = forma colombiana educada de pedir algo.')),
-    h('div', { class: 'say', id: 'finishers' }, finishersNode(g)));
-  return h('div', { class: 'card' }, h('div', { class: 'awning' }),
-    h('h2', {}, '🛒 La Tienda de Doña Nataly y Don José'),
-    h('p', { class: 'sub' }, 'Lee tu lista, compra exactamente esas cantidades y escribe el total. Los precios están escritos en palabras. ¡El más rápido gana más puntos!', h('br'), h('i', {}, '🇧🇷 Os preços estão escritos por extenso. Some tudo e pague!')),
-    g.phase === 'over' ? h('p', {}, h('b', {}, '🔒 La tienda cerró. ¡Gracias por su compra!')) : null,
+        h('label', { for: 'totalIn' }, '¿Cuánto es el total? (en números)'),
+        h('input', { id: 'totalIn', inputmode: 'numeric', placeholder: 'Ej: 12500', value: totalInput, oninput: (e) => (totalInput = e.target.value) }),
+        h('button', { class: 'btn jungle block', style: 'margin-top:10px', onclick: () => socket.emit('tiendaBuy', cart, Number(String(totalInput).replace(/\D/g, ''))) }, 'Pagar')) : null,
+    SAY.cloneNode(true),
+    h('div', { class: 'note', id: 'finishers' }, finishersNode(g)));
+  return h('div', { class: 'board' }, h('div', { class: 'awning' }), title,
+    h('p', { class: 'lead' }, 'Lee tu lista, compra exactamente esas cantidades y escribe el total. Los precios están en palabras. ¡Quien paga primero gana más puntos!', h('span', { lang: 'pt' }, 'Os preços estão escritos por extenso. Some tudo e pague!')),
+    g.phase === 'over' ? h('p', { class: 'winners' }, 'La tienda cerró. ¡Gracias por su compra!') : null,
     h('div', { class: 'shop-wrap' }, shelf, side));
 }
 function finishersNode(g) {
-  return g.finished.length ? [h('b', {}, '🏁 Ya pagaron: '), g.finished.map((f, i) => `${i + 1}. ${f.name} (+${f.pts})`).join(' · ')] : [h('span', { class: 'muted' }, 'Nadie ha pagado todavía…')];
+  return g.finished.length ? [h('b', {}, 'Ya pagaron: '), g.finished.map((f, i) => `${i + 1}. ${f.name} (+${f.pts})`).join(', ')] : [h('span', { class: 'meta' }, 'Nadie ha pagado todavía.')];
 }
 function setQty(id, d) {
   cart[id] = Math.max(0, Math.min(9, (cart[id] || 0) + d));
@@ -360,39 +443,40 @@ function setQty(id, d) {
 let stopDebounce = {};
 function renderStop(g) {
   const head = h('div', { class: 'stop-head' }, h('div', { class: 'letter' }, g.letter),
-    h('div', {}, h('h2', {}, `✋ Stop – Ronda ${g.round}`),
-      h('div', { class: 'sub' }, `Escribe una palabra que empiece con «${g.letter}» en cada categoría.`, h('br'), h('i', {}, '🇧🇷 Uma palavra em espanhol com essa letra para cada categoria.')),
+    h('div', {}, h('h2', { style: 'margin:0' }, `Stop, ronda ${g.round}`),
+      h('p', { class: 'lead', style: 'margin:4px 0' }, `Escribe una palabra que empiece con «${g.letter}» en cada categoría.`, h('span', { lang: 'pt' }, 'Uma palavra em espanhol com essa letra para cada categoria.')),
       g.phase === 'writing' || g.phase === 'stopping' ? h('div', { class: 'timer', 'data-ends': g.endsAt }, '') : null));
-  const card = h('div', { class: 'card' }, head);
+  const card = h('div', { class: 'board' }, head);
   if (g.phase === 'writing' && presenter) {
     card.append(h('div', { class: 'cat-chips' }, g.categories.map((c) => h('span', {}, c))),
-      h('p', { class: 'sub', style: 'text-align:center;margin-top:16px' }, '✍️ Escriban en su celular… ¡quien termine primero grita STOP! 🛑'));
+      h('p', { class: 'lead', style: 'text-align:center;margin:20px auto 0' }, 'Escriban en su celular. Quien termine primero, ¡grita STOP!'));
   } else if (g.phase === 'writing') {
     const grid = h('div', { class: 'cats' });
-    g.categories.forEach((c) => {
-      const inp = h('input', { 'data-cat': c, value: g.mine[c] || '', maxlength: 40, autocomplete: 'off', placeholder: `${g.letter}…` });
+    g.categories.forEach((c, n) => {
+      const id = `cat${n}`;
+      const inp = h('input', { id, 'data-cat': c, value: g.mine[c] || '', maxlength: 40, autocomplete: 'off', placeholder: `${g.letter}…` });
       const check = () => { const ok = normC(inp.value).startsWith(normC(g.letter)); inp.classList.toggle('ok', ok); inp.classList.toggle('bad', !!inp.value && !ok); };
       inp.addEventListener('input', () => { check(); clearTimeout(stopDebounce[c]); stopDebounce[c] = setTimeout(() => socket.emit('stopAnswer', c, inp.value), 250); });
       check();
-      grid.append(h('label', {}, c, inp));
+      grid.append(h('div', {}, h('label', { for: id }, c), inp));
     });
-    card.append(grid, h('button', { class: 'btn red big stopbtn', style: 'width:100%', onclick: () => {
+    card.append(grid, h('button', { class: 'btn chili big block', style: 'margin-top:18px', onclick: () => {
       const answers = {}; document.querySelectorAll('.cats input').forEach((i) => (answers[i.dataset.cat] = i.value));
       socket.emit('stopPress', answers);
-    } }, '🛑 ¡STOP!'));
+    } }, '¡STOP!'));
   } else if (g.phase === 'stopping') {
-    card.append(h('h2', { style: 'text-align:center;font-size:48px' }, `🛑 ¡STOP${g.stoppedBy ? ` de ${g.stoppedBy}` : ''}!`), h('p', { class: 'sub', style: 'text-align:center' }, 'Lápices abajo… ✏️'));
+    card.append(h('div', { class: 'stop-big' }, `¡STOP${g.stoppedBy ? ` de ${g.stoppedBy}` : ''}!`), h('p', { class: 'lead', style: 'text-align:center;margin:0 auto' }, 'Lápices abajo…'));
   } else {
-    card.append(h('p', {}, g.phase === 'review'
-      ? (isHost() ? '👀 Revisen juntos las respuestas. Anfitrión/a: toca ✖ para anular una respuesta incorrecta y luego «Calcular puntos».' : '👀 Revisen las respuestas juntos. ¿Todas son correctas? ¡Díganlo en el chat!')
-      : '✅ Puntos: 100 = respuesta única · 50 = repetida · 0 = vacía o incorrecta.'));
+    card.append(h('p', { class: 'lead' }, g.phase === 'review'
+      ? (isHost() ? 'Revisen juntos las respuestas. Toca ✕ para anular una respuesta incorrecta y luego «Calcular puntos».' : 'Revisen juntos las respuestas. ¿Todas son correctas? Díganlo en el chat.')
+      : 'Puntos: 100 si nadie más la escribió, 50 si se repite, 0 si está vacía o es incorrecta.'));
     const table = h('table', {}, h('tr', {}, h('th', {}, 'Jugador'), g.categories.map((c) => h('th', {}, c)), g.phase === 'scored' ? h('th', {}, 'Total') : null));
     g.all.forEach((row) => {
       table.append(h('tr', {}, h('td', {}, h('b', {}, row.name)), g.categories.map((c) => {
         const k = `${row.pid}|${c}`; const inv = g.invalid[k]; const pts = g.points?.[row.pid]?.[c];
         const cls = 'ans' + (inv ? ' x' : '') + (g.phase === 'scored' ? ` p${pts}` : '');
         return h('td', {}, row.answers[c] ? h('span', { class: cls }, row.answers[c], g.phase === 'scored' ? ` (${pts})` : '',
-          isHost() && g.phase === 'review' ? h('button', { title: inv ? 'Aceptar' : 'Anular', onclick: () => socket.emit('host', 'stopInvalid', { pid: row.pid, cat: c }) }, inv ? '↩️' : '✖') : null) : h('span', { class: 'muted' }, '—'));
+          isHost() && g.phase === 'review' ? h('button', { title: inv ? 'Aceptar' : 'Anular', 'aria-label': inv ? 'Aceptar' : 'Anular', onclick: () => socket.emit('host', 'stopInvalid', { pid: row.pid, cat: c }) }, inv ? '↩' : '✕') : null) : h('span', { class: 'meta' }, '—'));
       }), g.phase === 'scored' ? h('td', {}, h('b', {}, g.lastPoints?.[row.pid] ?? 0)) : null));
     });
     card.append(h('div', { class: 'review' }, table));
@@ -404,29 +488,29 @@ const normC = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').to
 // ---------- TELENOVELA ----------
 function renderNovela(g) {
   const sc = g.scene;
-  const card = h('div', { class: 'card', style: 'background:linear-gradient(160deg,#fff 60%,#ffe3f1)' },
-    h('h2', {}, `🎭 Telenovela: «${sc.title}»`),
-    h('p', { class: 'sub' }, `📍 Lugar: ${sc.place}`, h('br'), `📜 ${sc.plot}`));
-  const castList = h('div', { class: 'shelf' }, g.cast.map((c) => h('div', { class: 'item' + (c.pid === pid ? ' in' : '') }, h('div', { class: 'em' }, c.emoji), h('div', { class: 'nm' }, c.name), h('div', { class: 'pr', style: 'color:#8e2de2' }, c.role))));
+  const card = h('div', { class: 'board novela' },
+    h('h2', {}, `«${sc.title}»`),
+    h('div', { class: 'scene' }, h('span', {}, h('b', {}, 'Lugar: '), sc.place), h('span', {}, sc.plot)));
+  const actor = (c, extra) => h('div', { class: 'actor' + (c.pid === pid ? ' me' : '') + (g.myVote === c.pid ? ' voted' : '') },
+    h('span', { style: 'font-size:34px' }, c.emoji), h('b', {}, c.name), h('small', {}, c.role), extra || null);
   if (g.phase === 'casting' || g.phase === 'acting') {
-    if (g.mine && !presenter) card.append(h('div', { class: 'list', style: 'background:#fff0f7;border-color:#ff5fa2;margin-bottom:14px' },
+    if (g.mine && !presenter) card.append(h('div', { class: 'role-card' },
       h('h3', {}, `${g.mine.emoji} Tu papel: ${g.mine.role}`), h('p', { style: 'margin:4px 0' }, g.mine.desc),
-      h('b', {}, '🤫 Tus frases secretas (¡úsalas en la escena!):'), h('ul', {}, g.mine.lines.map((l) => h('li', {}, `«${l}»`)))));
-    card.append(h('p', {}, g.phase === 'casting'
-      ? '🎬 Lean su papel. Cuando el/la anfitrión/a diga «¡Acción!», actúen la escena en voz alta o escríbanla en el chat. ¡Mucho drama! 😱'
-      : h('span', {}, h('b', {}, '🎬 ¡En escena! '), 'Actúen y usen sus frases secretas. ', h('span', { class: 'timer', 'data-ends': g.endsAt }, ''))),
-    h('p', { class: 'muted' }, h('i', {}, '🇧🇷 Leiam seu papel e atuem a cena em espanhol. Exagerem no drama!')));
-    card.append(h('h3', {}, '🎞️ Reparto'), castList);
+      h('b', {}, 'Tus frases secretas (úsalas en la escena):'), h('ul', {}, g.mine.lines.map((l) => h('li', {}, `«${l}»`)))));
+    card.append(h('p', { class: 'lead' }, g.phase === 'casting'
+      ? 'Lean su papel. Cuando el anfitrión diga «¡Acción!», actúen la escena en voz alta o escríbanla en el chat. ¡Mucho drama!'
+      : h('span', {}, h('b', {}, '¡En escena! '), 'Actúen y usen sus frases secretas. ', h('span', { class: 'timer', 'data-ends': g.endsAt }, ''))),
+    h('p', { class: 'meta', lang: 'pt' }, 'Leiam seu papel e atuem a cena em espanhol. Exagerem no drama!'));
+    card.append(h('h3', {}, 'Reparto'), h('div', { class: 'cast' }, g.cast.map((c) => actor(c))));
   } else if (g.phase === 'voting') {
-    card.append(h('h3', {}, '🗳️ ¿Quién merece el premio a la mejor actuación?'),
-      h('p', { class: 'muted' }, `Votos recibidos: ${g.votesIn} / ${g.cast.length}`),
-      presenter ? h('p', { class: 'sub' }, '🗳️ Voten en su celular por la mejor actuación.') : h('div', { class: 'shelf' }, g.cast.filter((c) => c.pid !== pid).map((c) => h('div', { class: 'item' + (g.myVote === c.pid ? ' in' : '') },
-        h('div', { class: 'em' }, c.emoji), h('div', { class: 'nm' }, c.name), h('div', { class: 'pr', style: 'color:#8e2de2' }, c.role),
-        h('button', { class: 'btn small ' + (g.myVote === c.pid ? 'green' : 'yellow'), onclick: () => socket.emit('novelaVote', c.pid) }, g.myVote === c.pid ? '✅ Mi voto' : 'Votar')))));
+    card.append(h('h3', {}, '¿Quién merece el premio a la mejor actuación?'),
+      h('p', { class: 'meta' }, `Votos: ${g.votesIn} de ${g.cast.length}`),
+      presenter ? h('p', { class: 'lead' }, 'Voten en su celular por la mejor actuación.') : h('div', { class: 'cast' }, g.cast.filter((c) => c.pid !== pid).map((c) => actor(c,
+        h('button', { class: 'btn small ' + (g.myVote === c.pid ? 'jungle' : 'sun'), onclick: () => socket.emit('novelaVote', c.pid) }, g.myVote === c.pid ? 'Mi voto' : 'Votar')))));
   } else {
-    card.append(h('h3', {}, '🏆 Premios de la noche'),
-      g.results.length ? h('ol', { style: 'font-size:20px' }, g.results.map((r) => h('li', {}, `${r.votes === g.results[0].votes ? '🏆 ' : ''}${r.name} – ${r.role}: ${r.votes} voto(s), +${r.pts}`))) : h('p', {}, 'Nadie votó 😅'),
-      h('p', { class: 'muted' }, 'Todos los actores reciben +30 por participar. ¡Bravo! 👏'));
+    card.append(h('h3', {}, 'Premios de la noche'),
+      g.results.length ? h('ol', { style: 'font-size:20px' }, g.results.map((r) => h('li', {}, `${r.votes === g.results[0].votes ? '🏆 ' : ''}${r.name}, ${r.role}: ${r.votes} ${r.votes === 1 ? 'voto' : 'votos'}, +${r.pts}`))) : h('p', {}, 'Nadie votó.'),
+      h('p', { class: 'meta' }, 'Todos los actores reciben +30 por participar. ¡Bravo!'));
   }
   return card;
 }
@@ -439,6 +523,6 @@ function updateLive() {
 setInterval(() => {
   document.querySelectorAll('[data-ends]').forEach((el) => {
     const s = Math.max(0, Math.round((Number(el.dataset.ends) - Date.now()) / 1000));
-    el.textContent = `⏱️ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   });
 }, 250);
