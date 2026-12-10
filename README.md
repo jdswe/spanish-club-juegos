@@ -10,11 +10,20 @@ Cada persona juega en **su propio celular o computador** (su propia pantalla): c
 |---|---|---|
 | 🎱 | **Bingo** | El anfitrión "canta" una palabra en español (con voz). Cada jugador marca el dibujo en su cartón. Línea completa = ¡BINGO! |
 | 🛒 | **La Tienda** | Cada jugador recibe una lista ("dos arepas, un queso…") y un presupuesto. Los precios están escritos en palabras (pesos colombianos). Compra exactamente la lista y escribe el total. |
-| ✋ | **Stop** | Sale una letra. Escribe una palabra por categoría (nombre, país, animal…). Quien termina primero grita ¡STOP! El anfitrión revisa y se calculan los puntos (100 única, 50 repetida). |
+| ✋ | **Stop** | Sale una letra. Escribe una palabra por categoría: nombre, apellido, ciudad, país, color, fruta y cosa (con su nombre en portugués al lado). La letra sale al azar o la elige el anfitrión. Quien termina primero grita ¡STOP! Se calculan los puntos (100 única, 50 repetida). |
 | 🎭 | **Escena de telenovela** | Cada uno recibe un papel dramático y dos frases secretas. ¡Actúen la escena (en voz alta o en el chat) y voten por la mejor actuación! |
 | 💬 | **Charla** | Chat en vivo, frases rápidas, reacciones, temas de conversación y "falsos amigos" portugués ↔ español. |
 
-El anfitrión (quien crea la sala) elige los juegos, puede dar ⭐ +50 puntos a quien hable bien y pasar el rol de anfitrión a otra persona 🎙️.
+El anfitrión (quien crea la sala) elige los juegos y, antes de empezar, cuántas rondas, el tiempo y cuántos ganadores; también puede dar ⭐ +50 puntos a quien hable bien y pasar el rol de anfitrión a otra persona 🎙️.
+
+## Capturas
+| Portada: avatar, nombre y código | Salón: QR y código para entrar |
+|---|---|
+| ![Portada](capturas/1-portada.jpg) | ![Salón](capturas/2-salon.jpg) |
+| **Stop con categorías en portugués** | **Podio al final del juego** |
+| ![Stop](capturas/4-stop.jpg) | ![Podio](capturas/5-podio.jpg) |
+
+<p align="center"><img src="capturas/3-bingo-celular.jpg" alt="Bingo en el celular" width="300"><br><em>El cartón del Bingo en el celular</em></p>
 
 ## ¿Cómo funciona? (sin login, sin servidor)
 - **Página:** GitHub Pages sirve la carpeta [`docs/`](docs).

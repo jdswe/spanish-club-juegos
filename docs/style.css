@@ -440,3 +440,5 @@ button.game-tile:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--
 .letters button[aria-checked="true"] { background: var(--chili); color: #fff; box-shadow: var(--lift-sm); }
 .letters button:disabled { opacity: .25; cursor: not-allowed; }
 .letters .rnd { grid-column: span 7; aspect-ratio: auto; padding: 8px; font-family: var(--body); font-size: 16px; font-weight: 800; }
+.pt { font-weight: 600; font-style: italic; color: var(--jungle); margin-left: 6px; font-size: .85em; }
+.cat-chips .pt { color: var(--jungle); }

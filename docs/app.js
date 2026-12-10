@@ -537,7 +537,7 @@ function renderStop(g) {
       g.phase === 'writing' || g.phase === 'stopping' ? h('div', { class: 'timer', 'data-ends': g.endsAt }, '') : null));
   const card = h('div', { class: 'board' }, head);
   if (g.phase === 'writing' && presenter) {
-    card.append(h('div', { class: 'cat-chips' }, g.categories.map((c) => h('span', {}, c))),
+    card.append(h('div', { class: 'cat-chips' }, g.categories.map((c) => h('span', {}, ...catLabel(c)))),
       h('p', { class: 'lead', style: 'text-align:center;margin:20px auto 0' }, 'Escriban en su celular. Quien termine primero, ¡grita STOP!'));
   } else if (g.phase === 'writing') {
     const grid = h('div', { class: 'cats' });
@@ -547,7 +547,7 @@ function renderStop(g) {
       const check = () => { const ok = normC(inp.value).startsWith(normC(g.letter)); inp.classList.toggle('ok', ok); inp.classList.toggle('bad', !!inp.value && !ok); };
       inp.addEventListener('input', () => { check(); stopDirty = true; });
       check();
-      grid.append(h('div', {}, h('label', { for: id }, c), inp));
+      grid.append(h('div', {}, h('label', { for: id }, ...catLabel(c)), inp));
     });
     card.append(grid, h('button', { class: 'btn chili big block', style: 'margin-top:18px', onclick: () => {
       const answers = {}; document.querySelectorAll('.cats input').forEach((i) => (answers[i.dataset.cat] = i.value));
@@ -559,7 +559,7 @@ function renderStop(g) {
     card.append(h('p', { class: 'lead' }, g.phase === 'review'
       ? (isHost() ? 'Revisen juntos las respuestas. Toca ✕ para anular una respuesta incorrecta y luego «Calcular puntos».' : 'Revisen juntos las respuestas. ¿Todas son correctas? Díganlo en el chat.')
       : 'Puntos: 100 si nadie más la escribió, 50 si se repite, 0 si está vacía o es incorrecta.'));
-    const table = h('table', {}, h('tr', {}, h('th', {}, 'Jugador'), g.categories.map((c) => h('th', {}, c)), g.phase === 'scored' ? h('th', {}, 'Total') : null));
+    const table = h('table', {}, h('tr', {}, h('th', {}, 'Jugador'), g.categories.map((c) => h('th', {}, ...catLabel(c))), g.phase === 'scored' ? h('th', {}, 'Total') : null));
     g.all.forEach((row) => {
       table.append(h('tr', {}, h('td', {}, h('b', {}, row.name)), g.categories.map((c) => {
         const k = `${row.pid}|${c}`; const inv = g.invalid[k]; const pts = g.points?.[row.pid]?.[c];
@@ -572,6 +572,9 @@ function renderStop(g) {
   }
   return card;
 }
+// nombre de cada categoría en portugués (para que los amigos de Brasil se sientan en casa)
+const CAT_PT = { Nombre: 'Nome', Apellido: 'Sobrenome', Ciudad: 'Cidade', País: 'País', Color: 'Cor', Fruta: 'Fruta', Cosa: 'Coisa' };
+const catLabel = (c) => [c, CAT_PT[c] && CAT_PT[c] !== c ? h('small', { class: 'pt', lang: 'pt' }, CAT_PT[c]) : null];
 const normC = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 // ---------- TELENOVELA ----------
