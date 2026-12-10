@@ -157,8 +157,7 @@ const setMuteIcon = () => { $('#muteBtn').innerHTML = muted ? ICON_OFF : ICON_ON
 setMuteIcon();
 $('#muteBtn').onclick = () => { muted = !muted; localStorage.setItem('slc_muted', muted ? '1' : '0'); setMuteIcon(); if (!muted) speak('¡Hola!'); };
 
-// volver a entrar solo al recargar la misma pestaña; un enlace nuevo solo llena el código
-if (urlCode && localStorage.getItem('slc_name') && sessionStorage.getItem('slc_in') === urlCode.toUpperCase()) join(false);
+// nunca entra sola: el enlace solo deja escrito el código y la persona toca «Entrar a la sala»
 socket.on('kicked', async () => {
   await ask({ title: 'Saliste de la sala', text: 'El anfitrión te sacó de esta sala.', ok: 'Volver al inicio', cancel: null });
   leaveRoom();
