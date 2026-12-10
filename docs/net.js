@@ -10,8 +10,8 @@
    - No usamos Presence: cada jugador avisa "sigo aquí" cada 20 s por el buzón. */
 (function (root) {
   // Clave pública (publishable): es segura para usar en el navegador.
-  const SUPABASE_URL = 'https://whzqwozmgsrcoqfleprd.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_lTSLC1Mc0wbCqAc7AUZ7ig_YIEqlkhj';
+  const SUPABASE_URL = 'https://nsxdzjisgiegxemtvbcz.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_1uW0J8UE5vAVXJM1MZAFJQ_jLoyFJH3';
   // Mensajes por segundo que nos permitimos gastar. Supabase cuenta 1 por cada persona
   // que recibe un paquete. Plan gratis: 100/s y máximo 200 dispositivos conectados.
   // (Si algún día usan el plan Pro, se puede subir a ~1500.)

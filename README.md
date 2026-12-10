@@ -37,7 +37,7 @@ Todas las palabras, productos, precios, categorías, papeles de telenovela y tem
 
 ## ¿Cuántas personas aguanta?
 
-Funciona con el plan **gratis** de Supabase. Se probó con **180 jugadores a la vez** (Bingo, Stop, Tienda) y con 120 en todos los juegos, incluyendo que se caiga el anfitrión.
+Funciona con el plan **gratis** de Supabase, en un proyecto propio (`spanish-club-juegos`, São Paulo) separado de cualquier otro. Se probó con **180 jugadores a la vez** (Bingo, Stop, Tienda) y con 120 en todos los juegos, incluyendo que se caiga el anfitrión.
 
 - Máximo: **200 dispositivos conectados** (límite del plan gratis de Supabase). Si hay más estudiantes, que jueguen en parejas desde un celular.
 - Con mucha gente, lo que pasa en el juego tarda 1–3 s en verse en cada celular (la app manda todo en paquetes para no pasarse del límite de 100 mensajes por segundo).

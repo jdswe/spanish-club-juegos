@@ -400,3 +400,30 @@ button.game-tile:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--
 }
 .players li.more { justify-content: center; color: var(--muted); font-size: 14px; }
 .waiting .pl.more { justify-content: center; font-size: 18px; }
+
+/* responsive: el cartón y las columnas se encogen sin salirse */
+.bingo-wrap { grid-template-columns: minmax(0, 1fr) minmax(200px, 280px); }
+.bhead, .bcard { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.bcard { container-type: inline-size; gap: 6px; padding: 6px; }
+.cell { min-width: 0; font-size: clamp(18px, 10cqi, 46px); border-radius: 12px; overflow: hidden; }
+.cell.free { font-size: clamp(10px, 4cqi, 18px); }
+.cell small { font-size: clamp(8px, 2.6cqi, 12px); }
+.bhead { font-size: clamp(20px, 3vw, 30px); }
+.caller .now { overflow-wrap: anywhere; }
+.shop-wrap { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); }
+.shelf { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); }
+.players .nm { min-width: 40px; }
+@media (max-width: 1200px) and (min-width: 981px) {
+  .bingo-wrap, .shop-wrap { grid-template-columns: minmax(0, 1fr); }
+  .bingo-wrap > div:last-child, .shop-wrap > div:last-child { order: -1; }
+  .ball-slot { height: 150px; }
+}
+@media (max-width: 980px) {
+  .bingo-wrap, .shop-wrap { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .bcard { gap: 4px; padding: 4px; border-radius: 14px; }
+  .cell { border-radius: 9px; }
+  .code-pill b { font-size: 22px; }
+  .icon-btn { padding: 7px 9px; }
+}
