@@ -113,6 +113,7 @@ drawAvatarMaker();
 $('#nameInput').value = localStorage.getItem('slc_name') || '';
 const urlCode = new URLSearchParams(location.search).get('sala');
 $('#codeInput').value = (urlCode || '').toUpperCase();
+if (urlCode && !$('#nameInput').value) setTimeout(() => $('#nameInput').focus(), 300);
 
 function join(create) {
   const name = $('#nameInput').value.trim();
@@ -145,8 +146,10 @@ $('#leaveBtn').onclick = async () => {
 };
 $('#copyLink').onclick = async () => {
   const link = `${location.origin}${location.pathname}?sala=${S?.code || ''}`;
-  try { await navigator.clipboard.writeText(link); toast('Enlace copiado. Compártelo en el chat de Teams.'); }
-  catch { ask({ title: 'Invita a tus amigos', text: 'Copia este enlace: ', ok: 'Listo', cancel: null, extra: h('b', {}, link) }); }
+  let copied = false;
+  try { await navigator.clipboard.writeText(link); copied = true; } catch {}
+  ask({ title: 'Invita a tus amigos', text: copied ? 'Enlace copiado. Pégalo en el chat de Teams o que escaneen el QR: ' : 'Comparte este enlace o que escaneen el QR: ', ok: 'Listo', cancel: null,
+    extra: h('span', { class: 'invite' }, h('b', {}, link), qrNode(200)) });
 };
 const ICON_ON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -208,8 +211,20 @@ function setPresenter(on, quiet) {
 $('#presentBtn').onclick = () => setPresenter(!presenter);
 setPresenter(presenter, true);
 const joinUrl = () => `${location.origin}${location.pathname}`.replace(/^https?:\/\//, '').replace(/\/$/, '');
+// QR con el enlace de la sala: al escanearlo se abre la página con el código ya puesto
+const roomLink = () => `${location.origin}${location.pathname}?sala=${S.code}`;
+function qrNode(px) {
+  const box = h('div', { class: 'qr', style: `width:${px}px;height:${px}px` });
+  if (typeof qrcode !== 'function') { box.append(h('small', {}, 'QR no disponible')); return box; }
+  const q = qrcode(0, 'M'); q.addData(roomLink()); q.make();
+  const n = q.getModuleCount();
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  box.innerHTML = `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" width="${px}" height="${px}" shape-rendering="crispEdges" role="img" aria-label="Código QR para entrar a la sala ${S.code}"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#1B1840"/></svg>`;
+  return box;
+}
 function joinStrip() {
-  return h('div', { class: 'join-strip' }, h('span', {}, 'Entra en'), h('b', { class: 'url' }, joinUrl()), h('span', {}, 'con el código'), h('b', { class: 'code' }, S.code));
+  return h('div', { class: 'join-strip' }, qrNode(64), h('span', {}, 'Escanea o entra en'), h('b', { class: 'url' }, joinUrl()), h('span', {}, 'con el código'), h('b', { class: 'code' }, S.code));
 }
 
 // ---------- cuenta regresiva estilo concurso ----------
@@ -322,9 +337,9 @@ function renderHall() {
     h('span', { class: 'ic' }, ic), h('b', {}, name), h('span', {}, desc)));
   return h('div', { class: 'board hall' },
     host || presenter ? h('div', { class: 'stage-join' },
-      h('div', { class: 'step' }, 'Abre en tu celular', h('div', { class: 'url' }, joinUrl())),
-      h('div', { class: 'big-code' }, S.code),
-      h('div', { class: 'step' }, 'y escribe este código', h('div', { lang: 'pt', style: 'opacity:.75;font-size:15px' }, 'Abra o link e digite o código'))) : null,
+      h('div', { class: 'join-way' }, h('b', {}, 'Escanea con la cámara'), qrNode(170), h('span', { lang: 'pt' }, 'Escaneie com a câmera')),
+      h('div', { class: 'join-or' }, 'o'),
+      h('div', { class: 'join-way' }, h('b', {}, 'Abre'), h('div', { class: 'url' }, joinUrl()), h('span', {}, 'y escribe el código'), h('div', { class: 'big-code' }, S.code), h('span', { lang: 'pt' }, 'Abra o link e digite o código'))) : null,
     h('p', { class: 'count' }, `${online.length} ${online.length === 1 ? 'persona conectada' : 'personas conectadas'}`),
     h('div', { class: 'waiting' }, online.map((p) => h('div', { class: 'pl' }, av(p.avatar, 64), p.name))),
     h('h2', {}, host ? 'Elige un juego' : 'Esperando a que el anfitrión elija un juego'),
