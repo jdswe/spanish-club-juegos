@@ -7,7 +7,7 @@ function h(tag, attrs = {}, ...kids) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
     else if (k === 'style') el.style.cssText = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
@@ -184,8 +184,23 @@ $('#chatForm').onsubmit = (e) => { e.preventDefault(); const v = $('#chatInput')
 function addMsg(m) {
   const box = $('#msgs');
   const stick = box.scrollTop + box.clientHeight > box.scrollHeight - 40;
-  if (m.sys) box.append(h('div', { class: 'msg sys' + (m.howto ? ' howto' : '') }, m.howto ? h('div', { class: 'bubble' }, m.text) : m.text));
-  else box.append(h('div', { class: 'msg' + (m.pid === pid ? ' mine' : '') }, av(m.avatar, 28), h('div', { class: 'bubble' }, h('span', { class: 'who' }, m.name), m.text)));
+  const last = box.lastElementChild;
+  if (m.card === 'rules') {
+    box.querySelectorAll('details.rules[open]').forEach((d) => d.removeAttribute('open')); // solo la última abierta
+    box.append(h('details', { class: 'chat-card rules', open: true },
+      h('summary', {}, h('span', { class: 'tag' }, 'Reglas'), m.title),
+      h('ol', {}, m.steps.map((s) => h('li', {}, s))),
+      h('p', { class: 'pt', lang: 'pt' }, '🇧🇷 ', m.pt)));
+  } else if (m.card === 'topic' || m.card === 'friend') {
+    box.append(h('div', { class: `chat-card cc-${m.card}` }, h('span', { class: 'tag' }, m.title), h('p', {}, m.text)));
+  } else if (m.sys) {
+    box.append(h('div', { class: 'msg sys' }, h('span', {}, m.text)));
+  } else {
+    const same = last && last.dataset.pid === m.pid; // mensajes seguidos de la misma persona van juntos
+    box.append(h('div', { class: 'msg' + (m.pid === pid ? ' mine' : '') + (same ? ' cont' : ''), 'data-pid': m.pid },
+      same ? h('span', { class: 'av-gap' }) : av(m.avatar, 30),
+      h('div', { class: 'bubble' }, same ? null : h('span', { class: 'who' }, m.name), m.text)));
+  }
   while (box.children.length > 150) box.firstChild.remove();
   if (stick) box.scrollTop = box.scrollHeight;
   if (mobile.matches && document.body.dataset.tab !== 'chat' && !m.sys) { unread++; $('#chatBadge').textContent = unread; $('#chatBadge').classList.remove('hidden'); }

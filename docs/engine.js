@@ -48,7 +48,11 @@
       toAll('chat', msg);
     }
     const sysMsg = (text) => pushChat({ sys: true, text });
-    const howTo = (type) => (HOWTO[type] || []).forEach((t) => pushChat({ sys: true, howto: true, text: t }));
+    const howTo = (type) => {
+      const r = HOWTO[type]; if (!r) return;
+      const clean = (t) => t.replace(/^\S+\s/, ''); // quita el emoji inicial (1️⃣, 🇧🇷…)
+      pushChat({ sys: true, card: 'rules', title: clean(r[0]).replace(/:$/, ''), steps: r.slice(1, -1).map(clean), pt: clean(r[r.length - 1]), text: r.join(' ') });
+    };
     const addScore = (pid, pts) => { const p = P(pid); if (p) p.score += pts; };
 
     function ensureHost() {
@@ -393,10 +397,10 @@
         case 'results': showResults(); break;
         case 'howto': if (room.game) howTo(room.game.type); break;
         case 'end': room.lastHowTo = null; room.podium = null; endGame(); sysMsg('De vuelta al salón 🏠'); break;
-        case 'topic': room.topic = { kind: 'Tema de charla', text: D.TALK_TOPICS[rand(D.TALK_TOPICS.length)] }; sysMsg(`💬 Tema de charla: ${room.topic.text}`); break;
+        case 'topic': room.topic = { kind: 'Tema de charla', text: D.TALK_TOPICS[rand(D.TALK_TOPICS.length)] }; pushChat({ sys: true, card: 'topic', title: 'Tema de charla', text: room.topic.text }); break;
         case 'falseFriend': {
           const f = D.FALSE_FRIENDS[rand(D.FALSE_FRIENDS.length)];
-          room.topic = { kind: 'Falso amigo', text: `«${f.es}»: ${f.tip}` }; sysMsg(`🇧🇷🇨🇴 Falso amigo ${room.topic.text}`); break;
+          room.topic = { kind: 'Falso amigo', text: `«${f.es}»: ${f.tip}` }; pushChat({ sys: true, card: 'friend', title: `Falso amigo: «${f.es}»`, text: f.tip }); break;
         }
         case 'clearTopic': room.topic = null; break;
         case 'makeHost':
