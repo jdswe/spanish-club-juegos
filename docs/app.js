@@ -145,7 +145,7 @@ $('#leaveBtn').onclick = async () => {
   if (await ask({ title: '¿Salir de la sala?', text: 'Vuelves al inicio. Tus puntos quedan guardados si entras otra vez con el mismo código.', ok: 'Salir', cancel: 'Seguir jugando', tone: 'chili' })) leaveRoom();
 };
 $('#copyLink').onclick = async () => {
-  const link = `${location.origin}${location.pathname}?sala=${S?.code || ''}`;
+  const link = `${baseUrl()}?sala=${S?.code || ''}`;
   let copied = false;
   try { await navigator.clipboard.writeText(link); copied = true; } catch {}
   ask({ title: 'Invita a tus amigos', text: copied ? 'Enlace copiado. Pégalo en el chat de Teams o que escaneen el QR: ' : 'Comparte este enlace o que escaneen el QR: ', ok: 'Listo', cancel: null,
@@ -210,9 +210,12 @@ function setPresenter(on, quiet) {
 }
 $('#presentBtn').onclick = () => setPresenter(!presenter);
 setPresenter(presenter, true);
-const joinUrl = () => `${location.origin}${location.pathname}`.replace(/^https?:\/\//, '').replace(/\/$/, '');
+// el enlace público de la app (en pruebas locales también se muestra este)
+const PUBLIC_URL = 'https://jdswe.github.io/spanish-club-juegos/';
+const baseUrl = () => (/^(localhost|127\.|\[::1\])/.test(location.host) ? PUBLIC_URL : `${location.origin}${location.pathname}`);
+const joinUrl = () => baseUrl().replace(/^https?:\/\//, '').replace(/\/$/, '');
 // QR con el enlace de la sala: al escanearlo se abre la página con el código ya puesto
-const roomLink = () => `${location.origin}${location.pathname}?sala=${S.code}`;
+const roomLink = () => `${baseUrl()}?sala=${S.code}`;
 function qrNode(px) {
   const box = h('div', { class: 'qr', style: `width:${px}px;height:${px}px` });
   if (typeof qrcode !== 'function') { box.append(h('small', {}, 'QR no disponible')); return box; }
@@ -254,7 +257,14 @@ function render() {
   // en Stop (escribiendo) y Tienda no redibujamos los campos para no perder lo que se escribe
   if (g && !presenter && (g.type === 'stop' && g.phase === 'writing' || g.type === 'tienda' && g.phase === 'playing' && !g.done) && key === lastKey) { updateLive(); return; }
   lastKey = key;
+  if (g?.type === 'stop' && g.phase === 'stopping' && stopSentFor !== `${S.gameId}-${g.round}` && document.querySelector('.cats input')) {
+    stopSentFor = `${S.gameId}-${g.round}`; stopDirty = false; socket.emit('stopAnswers', stopAnswers());
+  }
   const root = $('#game'); root.innerHTML = '';
+  if (g && !presenter && ((g.type === 'bingo' && !g.card) || (g.type === 'tienda' && !g.list))) {
+    root.append(h('div', { class: 'board' }, h('h2', {}, 'Repartiendo…'), h('p', { class: 'lead' }, 'Ya casi: en unos segundos aparece tu parte del juego.')));
+    return;
+  }
   if (presenter && g) root.append(joinStrip());
   if (!g && S.podium) root.append(renderPodium(S.podium));
   else if (!g) root.append(renderHall());
@@ -266,7 +276,10 @@ function render() {
 
 function renderPlayers() {
   const ol = $('#players'); ol.innerHTML = '';
-  [...S.players].sort((a, b) => b.score - a.score).forEach((p, i) => {
+  const sorted = [...S.players].sort((a, b) => b.score - a.score);
+  const LIMIT = 40; const myPos = sorted.findIndex((p) => p.pid === pid);
+  sorted.forEach((p, i) => {
+    if (i >= LIMIT && p.pid !== pid) return;
     const tools = isHost() && p.pid !== pid ? h('span', { class: 'tools' },
       h('button', { title: '+50 puntos por hablar bien en español', onclick: () => socket.emit('host', 'points', { pid: p.pid, pts: 50 }) }, '+50'),
       p.online ? h('button', { title: `Pasarle el rol de anfitrión a ${p.name}`, onclick: () => socket.emit('host', 'makeHost', { pid: p.pid }) }, '🎙️') : null,
@@ -276,6 +289,7 @@ function renderPlayers() {
       h('span', { class: 'nm' }, p.name, p.pid === S.hostPid ? h('span', { class: 'host-mark' }, 'anfitrión') : null),
       tools, h('span', { class: 'sc' }, p.score)));
   });
+  if (sorted.length > LIMIT) ol.append(h('li', { class: 'more' }, `${sorted.length} jugadores en total${myPos >= LIMIT ? `. Vas en el puesto ${myPos + 1}` : ''}`));
 }
 
 function renderTopic() {
@@ -341,7 +355,7 @@ function renderHall() {
       h('div', { class: 'join-or' }, 'o'),
       h('div', { class: 'join-way' }, h('b', {}, 'Abre'), h('div', { class: 'url' }, joinUrl()), h('span', {}, 'y escribe el código'), h('div', { class: 'big-code' }, S.code), h('span', { lang: 'pt' }, 'Abra o link e digite o código'))) : null,
     h('p', { class: 'count' }, `${online.length} ${online.length === 1 ? 'persona conectada' : 'personas conectadas'}`),
-    h('div', { class: 'waiting' }, online.map((p) => h('div', { class: 'pl' }, av(p.avatar, 64), p.name))),
+    h('div', { class: 'waiting' }, online.slice(-48).map((p) => h('div', { class: 'pl' }, av(p.avatar, online.length > 24 ? 44 : 64), p.name)), online.length > 48 ? h('div', { class: 'pl more' }, `+${online.length - 48} más`) : null),
     h('h2', {}, host ? 'Elige un juego' : 'Esperando a que el anfitrión elija un juego'),
     h('p', { class: 'lead', style: 'margin:0 auto' }, host ? 'Toca un juego para empezar. Todos lo verán en su pantalla.' : 'Mientras tanto, charla en español en el chat.'),
     h('div', { class: 'games' }, tiles),
@@ -466,7 +480,9 @@ function setQty(id, d) {
 }
 
 // ---------- STOP ----------
-let stopDebounce = {};
+let stopDirty = false, stopSentFor = '';
+const stopAnswers = () => { const a = {}; document.querySelectorAll('.cats input').forEach((i) => (a[i.dataset.cat] = i.value)); return a; };
+setInterval(() => { if (stopDirty && S?.game?.type === 'stop' && S.game.phase === 'writing') { stopDirty = false; socket.emit('stopAnswers', stopAnswers()); } }, 3000);
 function renderStop(g) {
   const head = h('div', { class: 'stop-head' }, h('div', { class: 'letter' }, g.letter),
     h('div', {}, h('h2', { style: 'margin:0' }, `Stop, ronda ${g.round}`),
@@ -482,7 +498,7 @@ function renderStop(g) {
       const id = `cat${n}`;
       const inp = h('input', { id, 'data-cat': c, value: g.mine[c] || '', maxlength: 40, autocomplete: 'off', placeholder: `${g.letter}…` });
       const check = () => { const ok = normC(inp.value).startsWith(normC(g.letter)); inp.classList.toggle('ok', ok); inp.classList.toggle('bad', !!inp.value && !ok); };
-      inp.addEventListener('input', () => { check(); clearTimeout(stopDebounce[c]); stopDebounce[c] = setTimeout(() => socket.emit('stopAnswer', c, inp.value), 250); });
+      inp.addEventListener('input', () => { check(); stopDirty = true; });
       check();
       grid.append(h('div', {}, h('label', { for: id }, c), inp));
     });
@@ -532,7 +548,7 @@ function renderNovela(g) {
     card.append(h('h3', {}, '¿Quién merece el premio a la mejor actuación?'),
       h('p', { class: 'meta' }, `Votos: ${g.votesIn} de ${g.cast.length}`),
       presenter ? h('p', { class: 'lead' }, 'Voten en su celular por la mejor actuación.') : h('div', { class: 'cast' }, g.cast.filter((c) => c.pid !== pid).map((c) => actor(c,
-        h('button', { class: 'btn small ' + (g.myVote === c.pid ? 'jungle' : 'sun'), onclick: () => socket.emit('novelaVote', c.pid) }, g.myVote === c.pid ? 'Mi voto' : 'Votar')))));
+        h('button', { class: 'btn small ' + (g.myVote === c.pid ? 'jungle' : 'sun'), onclick: () => { socket.emit('novelaVote', c.pid); if (c.pid !== pid) { g.myVote = c.pid; lastKey = ''; render(); } } }, g.myVote === c.pid ? 'Mi voto' : 'Votar')))));
   } else {
     card.append(h('h3', {}, 'Premios de la noche'),
       g.results.length ? h('ol', { style: 'font-size:20px' }, g.results.map((r) => h('li', {}, `${r.votes === g.results[0].votes ? '🏆 ' : ''}${r.name}, ${r.role}: ${r.votes} ${r.votes === 1 ? 'voto' : 'votos'}, +${r.pts}`))) : h('p', {}, 'Nadie votó.'),

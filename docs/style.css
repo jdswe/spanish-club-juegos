@@ -398,3 +398,5 @@ button.game-tile:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--
   .msgs { height: auto; }
   .players ol { max-height: none; }
 }
+.players li.more { justify-content: center; color: var(--muted); font-size: 14px; }
+.waiting .pl.more { justify-content: center; font-size: 18px; }

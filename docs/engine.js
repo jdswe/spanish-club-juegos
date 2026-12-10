@@ -30,12 +30,12 @@
    * @param {(to:string, ev:string, payload:any)=>void} send  to = pid o '*'
    * @param {object} [snapshot] estado guardado para continuar una sala
    */
-  function createEngine(code, send, snapshot) {
+  function createEngine(code, send, snapshot, selfPid) {
     const room = snapshot ? JSON.parse(JSON.stringify(snapshot)) : { code, hostPid: null, players: {}, chat: [], game: null, topic: null, lastHowTo: null, podium: null };
     room.code = code;
     const rt = { timers: [], auto: null }; // cosas que no se guardan
     let dirty = false;
-    let lastChat = {};
+    let lastChat = {}, lastReact = {};
 
     const P = (pid) => room.players[pid];
     const connected = () => Object.values(room.players).filter((p) => p.online);
@@ -54,7 +54,8 @@
     function ensureHost() {
       const h = P(room.hostPid);
       if (h && h.online) return;
-      const next = connected()[0];
+      // quien corre el motor tiene la app abierta: es el mejor reemplazo
+      const next = (P(selfPid)?.online && P(selfPid)) || connected()[0];
       if (next && next.pid !== room.hostPid) { room.hostPid = next.pid; sysMsg(`${next.name} ahora es anfitrión/a 🎙️`); }
     }
 
@@ -72,7 +73,7 @@
         base.game = {
           type: 'bingo', phase: g.phase, showWords: g.showWords, auto: !!rt.auto,
           called: g.called.map((i) => D.BINGO_WORDS[i]), last: last != null ? D.BINGO_WORDS[last] : null,
-          card: (g.cards[pid] || []).map((i) => (i < 0 ? { free: true } : { i, emoji: D.BINGO_WORDS[i].emoji, es: D.BINGO_WORDS[i].es })),
+          card: g.cards[pid] || [],
           marks: g.marks[pid] || [], winners: g.winners.map((w) => P(w)?.name || '?'),
           remaining: D.BINGO_WORDS.length - g.called.length,
         };
@@ -111,22 +112,37 @@
       return { id, qty, emoji: it.emoji, text: `${n} ${qty === 1 ? it.one : it.many}` };
     }
     // Un solo mensaje con la vista de cada jugador (agrupado para no saturar la red)
+    // Para muchos jugadores: la parte privada (cartón, lista, papel) solo se manda
+    // a quien le cambió, y los cambios solo privados se agrupan cada 2,5 s.
+    let lastPer = {}, lastShared = '', privTimer = null;
+    const PRIVATE = ['card', 'marks', 'list', 'budget', 'budgetWords', 'done', 'place', 'mine', 'myVote'];
     function broadcast() {
       if (dirty) return; dirty = true;
-      setTimeout(() => {
-        dirty = false;
-        // parte compartida + parte privada de cada jugador (cartón, lista, papel…)
-        const PRIVATE = ['card', 'marks', 'list', 'budget', 'budgetWords', 'done', 'place', 'mine', 'myVote'];
-        let shared = null; const per = {};
-        for (const p of Object.values(room.players)) {
-          if (!p.online) continue;
-          const v = view(p.pid);
-          per[p.pid] = {};
-          if (v.game) for (const k of PRIVATE) if (k in v.game) { per[p.pid][k] = v.game[k]; delete v.game[k]; }
-          if (!shared) { delete v.me; shared = v; }
-        }
-        if (shared) toAll('views', { shared, per });
-      }, 30);
+      setTimeout(() => flushViews(false), 30);
+    }
+    function flushViews(force) {
+      dirty = false;
+      let shared = null; const per = {};
+      for (const p of Object.values(room.players)) {
+        if (!p.online) continue;
+        const v = view(p.pid); const mine = {};
+        if (v.game) for (const k of PRIVATE) if (k in v.game) { mine[k] = v.game[k]; delete v.game[k]; }
+        if (!shared) { delete v.me; shared = v; }
+        const j = JSON.stringify(mine);
+        if (lastPer[p.pid] !== j) per[p.pid] = mine;
+      }
+      if (!shared) return;
+      const sj = JSON.stringify(shared);
+      const sharedChanged = sj !== lastShared;
+      if (!sharedChanged && !Object.keys(per).length) return;
+      if (!sharedChanged && !force) {
+        if (!privTimer) privTimer = setTimeout(() => { privTimer = null; flushViews(true); }, 2500);
+        return;
+      }
+      clearTimeout(privTimer); privTimer = null;
+      for (const k in per) lastPer[k] = JSON.stringify(per[k]);
+      lastShared = sj;
+      toAll('views', sharedChanged ? { shared, per } : { per });
     }
 
     // ---------- BINGO ----------
@@ -189,11 +205,11 @@
     }
     function stopNow(byPid) {
       const g = room.game; if (!g || g.type !== 'stop' || g.phase !== 'writing') return;
-      g.phase = 'stopping'; g.stoppedBy = byPid; g.endsAt = Date.now() + 3000;
+      g.phase = 'stopping'; g.stoppedBy = byPid; g.endsAt = Date.now() + 4000;
       clearTimers();
       sysMsg(byPid ? `🛑 ¡${P(byPid)?.name} dijo STOP! 3 segundos…` : '⏰ ¡Se acabó el tiempo!');
       broadcast();
-      rt.timers.push(setTimeout(() => { g.phase = 'review'; broadcast(); }, byPid ? 3000 : 500));
+      rt.timers.push(setTimeout(() => { g.phase = 'review'; broadcast(); }, 4000));
     }
     function scoreStop() {
       const g = room.game; g.points = {};
@@ -285,6 +301,7 @@
           return;
         }
         case 'react':
+          if (Date.now() - (lastReact[pid] || 0) < 1500) return; lastReact[pid] = Date.now();
           if (['👏', '😂', '❤️', '🎉', '🔥', '🇨🇴', '🇧🇷', '🇦🇷', '🇲🇽', '🇧🇴', '🇵🇪'].includes(args[0])) toAll('react', { emoji: args[0], name: me.name });
           return;
         case 'host': if (isHost(pid)) hostAction(pid, args[0], args[1] || {}); return;
@@ -294,6 +311,13 @@
         case 'stopAnswer': {
           const g = room.game; if (g?.type !== 'stop' || g.phase !== 'writing' || !g.categories.includes(args[0])) return;
           g.answers[pid] = g.answers[pid] || {}; g.answers[pid][args[0]] = clean(args[1], 40); return;
+        }
+        case 'stopAnswers': {
+          const g = room.game; if (g?.type !== 'stop' || (g.phase !== 'writing' && g.phase !== 'stopping')) return;
+          const a = args[0]; if (!a || typeof a !== 'object') return;
+          g.answers[pid] = g.answers[pid] || {};
+          for (const c of g.categories) if (a[c] != null) g.answers[pid][c] = clean(a[c], 40);
+          return;
         }
         case 'stopPress': {
           const g = room.game; if (g?.type !== 'stop' || g.phase !== 'writing') return;
@@ -321,6 +345,7 @@
       let p = P(pid); const isNew = !p;
       if (!p) { p = { pid, name, avatar, score: 0 }; room.players[pid] = p; }
       p.name = name; p.avatar = avatar; p.online = true;
+      delete lastPer[pid];
       if (!room.creatorPid) room.creatorPid = pid;
       // quien creó la sala recupera el rol de anfitrión al volver
       if (!room.hostPid || !P(room.hostPid)?.online || pid === room.creatorPid) room.hostPid = pid;
@@ -330,8 +355,8 @@
       if (g?.type === 'tienda' && !g.state[pid]) dealTienda(g, pid);
       if (g?.type === 'stop' && !g.answers[pid]) g.answers[pid] = {};
       if (g?.type === 'novela' && !g.cast[pid] && g.phase === 'casting') castNovela(g, pid);
-      ack?.({ ok: true, code: room.code, chat: room.chat });
-      if (isNew) sysMsg(`¡Bienvenido/a, ${name}! 👋`);
+      ack?.({ ok: true, code: room.code, chat: room.chat.slice(-30) });
+      if (isNew && connected().length <= 25) sysMsg(`¡Bienvenido/a, ${name}! 👋`);
       broadcast();
     }
 
@@ -460,7 +485,7 @@
     }
 
     return {
-      handle, presence, broadcast,
+      handle, presence, broadcast, count: () => connected().length,
       serialize: () => JSON.parse(JSON.stringify(room)),
       destroy: () => { stopAuto(); clearTimers(); },
     };

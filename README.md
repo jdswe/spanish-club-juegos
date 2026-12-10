@@ -34,3 +34,11 @@ Abre http://localhost:3000
 
 ## Personalizar
 Todas las palabras, productos, precios, categorías, papeles de telenovela y temas de charla están en [`docs/data.js`](docs/data.js).
+
+## ¿Cuántas personas aguanta?
+
+Se probó con 120 jugadores a la vez (Bingo, Tienda, Stop, Telenovela y cambio de anfitrión) en el plan **gratis** de Supabase: entran en 1–2 s y el estado llega en paquetes cada ~2 s.
+
+- **Plan gratis**: hasta ~150 personas (Supabase permite 200 conexiones y 100 mensajes por segundo).
+- **Más de 180 personas**: hace falta el plan **Pro** de Supabase (10.000 conexiones). La app lo detecta y manda paquetes más seguido.
+- Para ajustar el ritmo, cambia `BUDGET_FREE` / `BUDGET_PRO` en `docs/net.js`.
