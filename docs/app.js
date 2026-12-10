@@ -24,7 +24,7 @@ function ask({ title, text = '', ok = 'Aceptar', cancel = 'Cancelar', tone = 'su
   return new Promise((resolve) => {
     const m = $('#modal'); const acts = $('#modalActions');
     $('#modalTitle').textContent = title; $('#modalText').textContent = text;
-    const t = $('#modalText'); if (extra) t.append(extra);
+    const ex = $('#modalExtra'); ex.innerHTML = ''; if (extra) ex.append(extra);
     acts.innerHTML = '';
     const close = (v) => { m.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') close(false); };
@@ -310,35 +310,58 @@ function renderHostBar() {
   bar.append(h('span', { class: 'who' }, '🎙️ Tú diriges'));
   if (!g) {
     if (S.podium) bar.append(b('Volver al salón', '', () => socket.emit('host', 'end')));
-    bar.append(
-      h('label', { class: 'toggle', title: 'Muestra la palabra escrita debajo del dibujo' }, h('input', { type: 'checkbox', id: 'optWords', checked: localStorage.getItem('slc_optWords') === '1', onchange: (e) => localStorage.setItem('slc_optWords', e.target.checked ? '1' : '0') }), 'Bingo fácil'),
-      h('label', { class: 'toggle', title: 'Muestra el precio también en números' }, h('input', { type: 'checkbox', id: 'optDigits', checked: localStorage.getItem('slc_optDigits') === '1', onchange: (e) => localStorage.setItem('slc_optDigits', e.target.checked ? '1' : '0') }), 'Tienda fácil'));
   } else {
+    // al terminar una ronda: la siguiente, o los resultados finales si era la última
+    const roundOver = (g.type === 'bingo' && g.phase === 'over') || (g.type === 'tienda' && g.phase === 'over') || (g.type === 'stop' && g.phase === 'scored') || (g.type === 'novela' && g.phase === 'results');
+    const more = (g.round || 1) < (g.totalRounds || 1);
+    if (roundOver) bar.append(more ? b(`Siguiente ronda (${g.round + 1} de ${g.totalRounds})`, 'sun', () => socket.emit('host', 'next')) : b('🏆 Ver resultados finales', 'sun', () => socket.emit('host', 'results')));
     if (g.type === 'bingo' && g.phase === 'playing') bar.append(b('Cantar palabra', 'sun', () => socket.emit('host', 'bingoCall')), b(g.auto ? 'Pausar automático' : 'Automático cada 10 s', '', () => socket.emit('host', 'bingoAuto', { seconds: 10 })));
-    if (g.type === 'bingo' && g.phase === 'over') bar.append(b('Otro bingo', 'sky', () => socket.emit('host', 'start', { type: 'bingo', showWords: g.showWords })));
     if (g.type === 'tienda' && g.phase === 'playing') bar.append(b('Cerrar la tienda', '', () => socket.emit('host', 'tiendaEnd')));
-    if (g.type === 'tienda' && g.phase === 'over') bar.append(b('Otra ronda', 'jungle', () => socket.emit('host', 'start', { type: 'tienda', showDigits: g.showDigits })));
     if (g.type === 'stop' && g.phase === 'writing') bar.append(b('¡Tiempo!', '', () => socket.emit('host', 'stopForce')));
     if (g.type === 'stop' && g.phase === 'review') bar.append(b('Calcular puntos', 'sun', () => socket.emit('host', 'stopScore')));
-    if (g.type === 'stop' && g.phase === 'scored') bar.append(b('Siguiente letra', 'chili', () => socket.emit('host', 'start', { type: 'stop', seconds: 120 })));
     if (g.type === 'novela' && g.phase === 'casting') bar.append(b('¡Acción!', 'sun', () => socket.emit('host', 'novelaAction')));
     if (g.type === 'novela' && g.phase === 'acting') bar.append(b('Terminar y votar', 'sun', () => socket.emit('host', 'novelaVote')));
     if (g.type === 'novela' && g.phase === 'voting') bar.append(b('Ver ganador', 'sun', () => socket.emit('host', 'novelaResults')));
-    if (g.type === 'novela' && g.phase === 'results') bar.append(b('Otra escena', '', () => socket.emit('host', 'start', { type: 'novela', minutes: 5 })));
-    bar.append(h('span', { class: 'sep' }), b('🏆 Mostrar resultados', 'sun', () => socket.emit('host', 'results')), b('Reglas al chat', '', () => socket.emit('host', 'howto')), b('Volver al salón', '', () => socket.emit('host', 'end')));
+    bar.append(h('span', { class: 'sep' }), b('Terminar y ver resultados', '', () => socket.emit('host', 'results')), b('Reglas al chat', '', () => socket.emit('host', 'howto')), b('Volver al salón', '', () => socket.emit('host', 'end')));
   }
   bar.append(h('span', { class: 'sep' }), b('Tema de charla', '', () => socket.emit('host', 'topic')), b('Falso amigo', '', () => socket.emit('host', 'falseFriend')));
 }
 
 // ---------- SALÓN (estilo concurso: código grande y la gente llegando) ----------
-const startGame = (type) => {
-  const opts = { type };
-  if (type === 'bingo') opts.showWords = localStorage.getItem('slc_optWords') === '1';
-  if (type === 'tienda') opts.showDigits = localStorage.getItem('slc_optDigits') === '1';
-  if (type === 'stop') opts.seconds = 120;
-  if (type === 'novela') opts.minutes = 5;
-  socket.emit('host', 'start', opts);
+// Opciones de cada juego antes de empezar (se recuerdan para la próxima vez)
+const SETUP = {
+  bingo: { title: 'Bingo', fields: [
+    ['rounds', 'Partidas', [[1, '1'], [2, '2'], [3, '3']], 1],
+    ['winners', 'Ganadores por partida', [[1, '1'], [2, '2'], [3, '3']], 3],
+    ['mode', 'Para ganar', [['linea', 'Una línea'], ['lleno', 'Cartón lleno']], 'linea'],
+    ['showWords', 'Palabra escrita en el cartón', [[false, 'No'], [true, 'Sí (más fácil)']], false]] },
+  tienda: { title: 'La Tienda', fields: [
+    ['rounds', 'Rondas', [[1, '1'], [2, '2'], [3, '3']], 1],
+    ['showDigits', 'Precios también en números', [[false, 'No'], [true, 'Sí (más fácil)']], false]] },
+  stop: { title: 'Stop', fields: [
+    ['rounds', 'Rondas (una letra por ronda)', [[1, '1'], [3, '3'], [5, '5']], 3],
+    ['seconds', 'Tiempo por ronda', [[60, '1 min'], [90, '1:30'], [120, '2 min'], [180, '3 min']], 120]] },
+  novela: { title: 'Telenovela', fields: [
+    ['rounds', 'Escenas', [[1, '1'], [2, '2'], [3, '3']], 1],
+    ['minutes', 'Tiempo para actuar', [[3, '3 min'], [5, '5 min'], [8, '8 min']], 5]] },
 };
+async function startGame(type) {
+  const cfg = SETUP[type];
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(`slc_setup_${type}`)) || {}; } catch {}
+  const opts = { type };
+  const box = h('div', { class: 'setup' });
+  for (const [key, label, choices, def] of cfg.fields) {
+    opts[key] = key in saved && choices.some(([v]) => v === saved[key]) ? saved[key] : def;
+    const row = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
+    choices.forEach(([v, txt]) => row.append(h('button', { type: 'button', role: 'radio', 'aria-checked': String(opts[key] === v), onclick: (e) => {
+      opts[key] = v; row.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === e.currentTarget)));
+    } }, txt)));
+    box.append(h('div', { class: 'setup-field' }, h('span', {}, label), row));
+  }
+  if (!(await ask({ title: cfg.title, text: 'Elige cómo se va a jugar.', ok: 'Empezar', extra: box }))) return;
+  const keep = { ...opts }; delete keep.type; localStorage.setItem(`slc_setup_${type}`, JSON.stringify(keep));
+  socket.emit('host', 'start', opts);
+}
 function renderHall() {
   const online = S.players.filter((p) => p.online);
   const host = isHost();
@@ -385,6 +408,8 @@ function renderPodium(pd) {
     h('p', { class: 'meta' }, 'La tabla de puntajes muestra el total de la fiesta.'));
 }
 
+const roundTag = (g) => ((g.totalRounds || 1) > 1 ? h('span', { class: 'round-tag' }, `Ronda ${g.round} de ${g.totalRounds}`) : null);
+
 // ---------- BINGO ----------
 function callerBox(g) {
   const slot = h('div', { class: 'ball-slot' });
@@ -407,7 +432,7 @@ function renderBingo(g) {
   const meta = h('p', { class: 'meta' }, `Cantadas: ${g.called.length}. Quedan: ${g.remaining}.`);
   if (presenter) {
     return h('div', { class: 'board' },
-      h('h2', {}, 'Bingo de palabras'),
+      h('h2', {}, 'Bingo de palabras', roundTag(g)),
       h('p', { class: 'lead' }, 'Escuchen la palabra y márquenla en el cartón de su celular. Una línea completa es ¡BINGO!', h('span', { lang: 'pt' }, 'Ouçam a palavra e marquem no cartão do celular.')),
       h('div', { class: 'bingo-wrap present' }, callerBox(g), h('div', {}, winners, meta, called)),
       g.phase === 'over' ? h('p', { class: 'winners' }, 'Juego terminado') : null);
@@ -421,8 +446,8 @@ function renderBingo(g) {
     }, title: g.showWords ? c.es : '' }, c.emoji, g.showWords ? h('small', {}, c.es) : null));
   });
   return h('div', { class: 'board' },
-    h('h2', {}, 'Bingo de palabras'),
-    h('p', { class: 'lead' }, 'Escucha la palabra en español y toca su dibujo. Línea horizontal, vertical o diagonal: ¡BINGO!', h('span', { lang: 'pt' }, 'Ouça a palavra em espanhol e marque o desenho.')),
+    h('h2', {}, 'Bingo de palabras', roundTag(g)),
+    h('p', { class: 'lead' }, g.full ? 'Escucha la palabra en español y toca su dibujo. Para ganar necesitas el cartón lleno: ¡todas las casillas!' : 'Escucha la palabra en español y toca su dibujo. Línea horizontal, vertical o diagonal: ¡BINGO!', h('span', { lang: 'pt' }, 'Ouça a palavra em espanhol e marque o desenho.')),
     h('div', { class: 'bingo-wrap' },
       h('div', {}, h('div', { class: 'bhead' }, ...'BINGO'.split('').map((l) => h('span', {}, l))), card,
         g.phase === 'playing' ? h('button', { class: 'btn sun big block', style: 'margin-top:16px', onclick: () => socket.emit('bingoClaim') }, '¡BINGO!') : h('p', { class: 'winners' }, 'Juego terminado')),
@@ -433,7 +458,7 @@ function renderBingo(g) {
 let cart = {}; let totalInput = ''; let cartGame = '';
 const SAY = h('div', { class: 'note' }, h('b', {}, 'Practica en voz alta: '), '«Buenas, vecino. ¿Me regala…?», «¿Cuánto vale…?», «¿Me da la cuenta, por favor?»', h('span', { lang: 'pt', style: 'display:block' }, '"¿Me regala…?" é a forma colombiana educada de pedir algo.'));
 function renderTienda(g) {
-  const title = h('h2', {}, 'La tienda de doña Nataly y don José');
+  const title = h('h2', {}, 'La tienda de doña Nataly y don José', roundTag(g));
   if (presenter) {
     const shelf = h('div', { class: 'shelf' }, D.SHOP_ITEMS.map((it) => h('div', { class: 'item' },
       h('div', { class: 'em' }, it.emoji), h('div', { class: 'nm' }, it.one), h('div', { class: 'pr' }, D.pesos(it.price), g.showDigits ? h('div', {}, fmt(it.price)) : null))));
@@ -485,7 +510,7 @@ const stopAnswers = () => { const a = {}; document.querySelectorAll('.cats input
 setInterval(() => { if (stopDirty && S?.game?.type === 'stop' && S.game.phase === 'writing') { stopDirty = false; socket.emit('stopAnswers', stopAnswers()); } }, 3000);
 function renderStop(g) {
   const head = h('div', { class: 'stop-head' }, h('div', { class: 'letter' }, g.letter),
-    h('div', {}, h('h2', { style: 'margin:0' }, `Stop, ronda ${g.round}`),
+    h('div', {}, h('h2', { style: 'margin:0' }, 'Stop', roundTag(g) || h('span', { class: 'round-tag' }, 'Ronda única')),
       h('p', { class: 'lead', style: 'margin:4px 0' }, `Escribe una palabra que empiece con «${g.letter}» en cada categoría.`, h('span', { lang: 'pt' }, 'Uma palavra em espanhol com essa letra para cada categoria.')),
       g.phase === 'writing' || g.phase === 'stopping' ? h('div', { class: 'timer', 'data-ends': g.endsAt }, '') : null));
   const card = h('div', { class: 'board' }, head);
@@ -531,7 +556,7 @@ const normC = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').to
 function renderNovela(g) {
   const sc = g.scene;
   const card = h('div', { class: 'board novela' },
-    h('h2', {}, `«${sc.title}»`),
+    h('h2', {}, `«${sc.title}»`, roundTag(g)),
     h('div', { class: 'scene' }, h('span', {}, h('b', {}, 'Lugar: '), sc.place), h('span', {}, sc.plot)));
   const actor = (c, extra) => h('div', { class: 'actor' + (c.pid === pid ? ' me' : '') + (g.myVote === c.pid ? ' voted' : '') },
     h('span', { style: 'font-size:34px' }, c.emoji), h('b', {}, c.name), h('small', {}, c.role), extra || null);

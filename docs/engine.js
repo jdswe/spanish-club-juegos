@@ -71,7 +71,7 @@
       if (g.type === 'bingo') {
         const last = g.called[g.called.length - 1];
         base.game = {
-          type: 'bingo', phase: g.phase, showWords: g.showWords, auto: !!rt.auto,
+          type: 'bingo', phase: g.phase, showWords: g.showWords, auto: !!rt.auto, full: !!g.full, maxWinners: g.maxWinners || 3,
           called: g.called.map((i) => D.BINGO_WORDS[i]), last: last != null ? D.BINGO_WORDS[last] : null,
           card: g.cards[pid] || [],
           marks: g.marks[pid] || [], winners: g.winners.map((w) => P(w)?.name || '?'),
@@ -104,6 +104,7 @@
           votesIn: Object.keys(g.votes).length, results: g.phase === 'results' ? g.results : null,
         };
       }
+      if (base.game) { base.game.round = g.round || 1; base.game.totalRounds = g.totalRounds || 1; }
       return base;
     }
     function listLine(id, qty) {
@@ -147,10 +148,11 @@
 
     // ---------- BINGO ----------
     function startBingo(opts) {
-      const g = { type: 'bingo', phase: 'playing', called: [], cards: {}, marks: {}, winners: [], showWords: !!opts.showWords };
+      const g = { type: 'bingo', phase: 'playing', called: [], cards: {}, marks: {}, winners: [], showWords: !!opts.showWords,
+        maxWinners: Math.max(1, Math.min(3, Number(opts.winners) || 3)), full: opts.mode === 'lleno' };
       room.game = g;
       for (const pid of Object.keys(room.players)) dealBingo(g, pid);
-      sysMsg('🎱 ¡Empieza el BINGO! Escucha la palabra y marca el dibujo correcto.');
+      sysMsg(`🎱 ¡Empieza el BINGO${g.full ? ' (cartón lleno)' : ''}! Escucha la palabra y marca el dibujo correcto.`);
     }
     function dealBingo(g, pid) {
       const pick = shuffle(D.BINGO_WORDS.map((_, i) => i)).slice(0, 24);
@@ -192,12 +194,12 @@
       const g = {
         type: 'stop', phase: 'writing', letter, categories: D.STOP_CATEGORIES,
         answers: {}, invalid: {}, points: {}, stoppedBy: null, endsAt: Date.now() + seconds * 1000,
-        used: [...used, letter], round: (prev ? prev.round : 0) + 1, lastPoints: null,
+        used: [...used, letter], lastPoints: null,
       };
       for (const pid of Object.keys(room.players)) g.answers[pid] = {};
       room.game = g;
       armStopTimer();
-      sysMsg(`✋ ¡STOP! Ronda ${g.round}: palabras que empiecen con la letra «${letter}».`);
+      
     }
     function armStopTimer() {
       const g = room.game; clearTimers();
@@ -276,7 +278,7 @@
       const rows = Object.values(room.players)
         .map((p) => ({ name: p.name, avatar: p.avatar, gained: p.score - (base[p.pid] ?? 0), total: p.score }))
         .sort((a, b) => b.gained - a.gained || b.total - a.total);
-      room.podium = { title: TITLES[g.type] || 'Juego', rounds: g.type === 'stop' ? g.round : null, rows };
+      room.podium = { title: TITLES[g.type] || 'Juego', rounds: g.round || 1, rows };
       endGame();
       const w = rows[0];
       sysMsg(w && w.gained > 0 ? `🏆 Resultados de ${room.podium.title}: ¡ganó ${w.name} con ${w.gained} puntos!` : `🏆 Resultados de ${room.podium.title}`);
@@ -362,17 +364,28 @@
 
     function hostAction(pid, action, opts) {
       switch (action) {
-        case 'start': {
-          const prevStop = room.game?.type === 'stop' ? room.game : null;
+        case 'start':
+        case 'next': {
+          // "next" = siguiente ronda del mismo juego, con las mismas opciones
+          const prev = action === 'next' ? room.game : null;
+          if (action === 'next' && !prev?.opts) return;
+          if (prev && prev.type === 'stop' && prev.phase === 'review') scoreStop();
+          const o = prev ? prev.opts : { ...opts, rounds: Math.max(1, Math.min(10, Number(opts.rounds) || 1)) };
+          const type = prev ? prev.type : opts.type;
           endGame();
-          if (opts.type === 'bingo') startBingo(opts);
-          else if (opts.type === 'tienda') startTienda(opts);
-          else if (opts.type === 'stop') startStop(opts, prevStop);
-          else if (opts.type === 'novela') startNovela(opts);
+          if (type === 'bingo') startBingo(o);
+          else if (type === 'tienda') startTienda(o);
+          else if (type === 'stop') startStop(o, prev);
+          else if (type === 'novela') startNovela(o);
+          if (!room.game) return;
+          const g = room.game;
           room.podium = null;
-          if (room.game) room.game.id = Date.now();
-          if (room.game) room.game.startScores = opts.type === 'stop' && prevStop ? prevStop.startScores : Object.fromEntries(Object.values(room.players).map((p) => [p.pid, p.score]));
-          if (room.game && room.game.type !== room.lastHowTo) { howTo(room.game.type); room.lastHowTo = room.game.type; }
+          g.id = Date.now(); g.opts = o; g.type = type;
+          g.round = prev ? prev.round + 1 : 1; g.totalRounds = o.rounds;
+          g.startScores = prev ? prev.startScores : Object.fromEntries(Object.values(room.players).map((p) => [p.pid, p.score]));
+          if (type === 'stop') sysMsg(`✋ ¡STOP! Ronda ${g.round} de ${g.totalRounds}: palabras que empiecen con la letra «${g.letter}».`);
+          else if (g.totalRounds > 1) sysMsg(`Ronda ${g.round} de ${g.totalRounds}`);
+          if (type !== room.lastHowTo) { howTo(type); room.lastHowTo = type; }
           break;
         }
         case 'results': showResults(); break;
@@ -434,15 +447,16 @@
     function bingoClaim(pid) {
       const g = room.game; if (g?.type !== 'bingo' || g.phase !== 'playing') return;
       const marks = g.marks[pid]; const card = g.cards[pid]; if (!card) return;
-      const ok = LINES.some((line) => line.every((c) => c === 12 || (marks.includes(c) && g.called.includes(card[c]))));
-      if (!ok) return toOne(pid, 'toast', '❌ Todavía no tienes una línea completa.');
+      const hit = (c) => c === 12 || (marks.includes(c) && g.called.includes(card[c]));
+      const ok = g.full ? card.every((_, c) => hit(c)) : LINES.some((line) => line.every(hit));
+      if (!ok) return toOne(pid, 'toast', g.full ? '❌ Para este bingo necesitas el cartón lleno.' : '❌ Todavía no tienes una línea completa.');
       if (g.winners.includes(pid)) return;
       g.winners.push(pid);
       const pts = [300, 200, 100][g.winners.length - 1] || 50;
       addScore(pid, pts);
       sysMsg(`🎉 ¡BINGO de ${P(pid).name}! +${pts} puntos`);
       toAll('celebrate', P(pid).name);
-      if (g.winners.length >= 3) { g.phase = 'over'; stopAuto(); }
+      if (g.winners.length >= (g.maxWinners || 3)) { g.phase = 'over'; stopAuto(); sysMsg('🏁 Bingo terminado.'); }
       broadcast();
     }
     function tiendaBuy(pid, cart, total) {
