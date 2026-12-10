@@ -16,20 +16,21 @@ Cada persona juega en **su propio celular o computador** (su propia pantalla): c
 
 El anfitrión (quien crea la sala) elige los juegos, puede dar ⭐ +50 puntos a quien hable bien y pasar el rol de anfitrión a otra persona 🎙️.
 
+## ¿Cómo funciona? (sin login, sin servidor)
+- **Página:** GitHub Pages sirve la carpeta [`docs/`](docs).
+- **Tiempo real:** Supabase Realtime (canales de mensajes + presencia). No usa tablas ni base de datos.
+- **Sin cuentas:** cada persona solo escribe su nombre y el código de la sala.
+- **El "motor" del juego** corre en el navegador de quien crea la sala. Si esa persona recarga la página, la partida sigue. Si se desconecta, otro jugador toma el control automáticamente con la última copia del estado.
+- 💡 Quien crea la sala, ojalá desde un computador y con la pestaña abierta durante el juego.
+
+## Jugar
+👉 **https://jdswe.github.io/spanish-club-juegos/**
+
 ## Probar en tu computador
 ```bash
-npm install
-npm start
+python3 -m http.server 3000 --directory docs
 ```
 Abre http://localhost:3000
 
-## Publicarlo gratis para jugar con todos (Render)
-1. Sube este proyecto a GitHub.
-2. Entra a https://render.com → **New → Blueprint** (o **Web Service**) y elige este repositorio.
-3. Render usa `render.yaml`: `npm install` y `npm start`. En 2–3 minutos te da un enlace tipo `https://spanish-club-juegos.onrender.com`.
-4. Comparte el enlace. El anfitrión crea la sala y usa el botón **🔗 Invitar**.
-
-> El plan gratuito de Render "se duerme" si nadie lo usa: ábrelo unos minutos antes del evento para despertarlo.
-
 ## Personalizar
-Todas las palabras, productos, precios, categorías, papeles de telenovela y temas de charla están en [`data.js`](data.js).
+Todas las palabras, productos, precios, categorías, papeles de telenovela y temas de charla están en [`docs/data.js`](docs/data.js).

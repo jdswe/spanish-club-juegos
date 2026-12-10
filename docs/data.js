@@ -1,3 +1,4 @@
+(function (root) {
 // Contenido en español para los juegos. Edita libremente estas listas.
 
 // ---------- BINGO: palabras que se "cantan" (el cartón muestra el emoji) ----------
@@ -172,4 +173,6 @@ function numberToWords(n) {
 }
 function pesos(n) { return `${numberToWords(n)} pesos`; }
 
-module.exports = { NOVELA_SCENES, NOVELA_ROLES, NOVELA_LINES, FALSE_FRIENDS, BINGO_WORDS, SHOP_ITEMS, STOP_CATEGORIES, STOP_LETTERS, TALK_TOPICS, numberToWords, pesos };
+const API = { NOVELA_SCENES, NOVELA_ROLES, NOVELA_LINES, FALSE_FRIENDS, BINGO_WORDS, SHOP_ITEMS, STOP_CATEGORIES, STOP_LETTERS, TALK_TOPICS, numberToWords, pesos };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.D = API;
+})(typeof window !== 'undefined' ? window : globalThis);

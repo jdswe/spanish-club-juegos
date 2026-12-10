@@ -1,0 +1,446 @@
+/* Motor del juego. Corre en el navegador de quien creó la sala (o de quien lo reemplace)
+   y reparte el estado a todos por Supabase Realtime. */
+(function (root) {
+  const D = root.D || (typeof require !== 'undefined' ? require('./data.js') : null);
+
+  const rand = (n) => Math.floor(Math.random() * n);
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max);
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-zñ0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+  const AVATARS = ['🦜', '🐆', '🐸', '🦋', '🐢', '🦙', '🐬', '🌺', '☕', '🌽', '🎸', '🥑', '🌞', '🍍', '🐻', '🦊'];
+  const NUM_F = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco'];
+  const NUM_M = ['', 'un', 'dos', 'tres', 'cuatro', 'cinco'];
+  const LINES = (() => {
+    const L = [];
+    for (let r = 0; r < 5; r++) L.push([0, 1, 2, 3, 4].map((c) => r * 5 + c));
+    for (let c = 0; c < 5; c++) L.push([0, 1, 2, 3, 4].map((r) => r * 5 + c));
+    L.push([0, 6, 12, 18, 24], [4, 8, 12, 16, 20]);
+    return L;
+  })();
+  const HOWTO = {
+    bingo: ['🎱 CÓMO SE JUEGA EL BINGO:', '1️⃣ El anfitrión canta una palabra en español (se escucha 🔊 y se ve en pantalla).', '2️⃣ Si el dibujo está en tu cartón, tócalo para marcarlo.', '3️⃣ Con una línea completa (horizontal, vertical o diagonal), presiona «¡BINGO!». 1º = 300, 2º = 200, 3º = 100 puntos.', '🇧🇷 Ouça a palavra, marque o desenho e aperte BINGO quando completar uma linha.'],
+    tienda: ['🛒 CÓMO SE JUEGA LA TIENDA:', '1️⃣ Lee tu lista de compras (cada persona tiene una lista diferente).', '2️⃣ Busca los productos y usa + / − para poner la cantidad exacta.', '3️⃣ Los precios están en palabras: súmalos y escribe el total en números.', '4️⃣ Presiona «Pagar». ¡Quien termina primero gana más puntos!', '🇧🇷 Compre exatamente o que está na lista, some os preços e pague.'],
+    stop: ['✋ CÓMO SE JUEGA STOP:', '1️⃣ Sale una letra. Escribe una palabra con esa letra en cada categoría.', '2️⃣ Cuando tengas todas, presiona «¡STOP!» y todos dejan de escribir.', '3️⃣ El anfitrión revisa las respuestas: 100 puntos si es única, 50 si alguien más la puso, 0 si está vacía o incorrecta.', '🇧🇷 Uma palavra com a letra para cada categoria. Quem completar tudo aperta STOP!'],
+    novela: ['🎭 CÓMO SE JUEGA LA TELENOVELA:', '1️⃣ Mira tu pantalla: cada persona tiene un papel y dos frases secretas.', '2️⃣ Cuando el anfitrión diga «¡Acción!», actúen la escena en voz alta o escríbanla en el chat, usando sus frases.', '3️⃣ Al final todos votan por la mejor actuación. ¡Mucho drama! 😱', '🇧🇷 Cada um recebe um papel. Atuem a cena em espanhol e votem no melhor ator!'],
+  };
+
+  /**
+   * @param {string} code  código de la sala
+   * @param {(to:string, ev:string, payload:any)=>void} send  to = pid o '*'
+   * @param {object} [snapshot] estado guardado para continuar una sala
+   */
+  function createEngine(code, send, snapshot) {
+    const room = snapshot ? JSON.parse(JSON.stringify(snapshot)) : { code, hostPid: null, players: {}, chat: [], game: null, topic: null, lastHowTo: null };
+    room.code = code;
+    const rt = { timers: [], auto: null }; // cosas que no se guardan
+    let dirty = false;
+    let lastChat = {};
+
+    const P = (pid) => room.players[pid];
+    const connected = () => Object.values(room.players).filter((p) => p.online);
+    const toAll = (ev, x) => send('*', ev, x);
+    const toOne = (pid, ev, x) => send(pid, ev, x);
+
+    function pushChat(msg) {
+      msg.id = Date.now() + Math.random(); msg.t = Date.now();
+      room.chat.push(msg); if (room.chat.length > 120) room.chat.shift();
+      toAll('chat', msg);
+    }
+    const sysMsg = (text) => pushChat({ sys: true, text });
+    const howTo = (type) => (HOWTO[type] || []).forEach((t) => pushChat({ sys: true, howto: true, text: t }));
+    const addScore = (pid, pts) => { const p = P(pid); if (p) p.score += pts; };
+
+    function ensureHost() {
+      const h = P(room.hostPid);
+      if (h && h.online) return;
+      const next = connected()[0];
+      if (next && next.pid !== room.hostPid) { room.hostPid = next.pid; sysMsg(`${next.name} ahora es anfitrión/a 🎙️`); }
+    }
+
+    // ---------- vista personalizada ----------
+    function view(pid) {
+      const g = room.game;
+      const base = {
+        code: room.code, me: pid, hostPid: room.hostPid, topic: room.topic,
+        players: Object.values(room.players).map(({ pid, name, avatar, score, online }) => ({ pid, name, avatar, score, online: !!online })),
+        game: null,
+      };
+      if (!g) return base;
+      if (g.type === 'bingo') {
+        const last = g.called[g.called.length - 1];
+        base.game = {
+          type: 'bingo', phase: g.phase, showWords: g.showWords, auto: !!rt.auto,
+          called: g.called.map((i) => D.BINGO_WORDS[i]), last: last != null ? D.BINGO_WORDS[last] : null,
+          card: (g.cards[pid] || []).map((i) => (i < 0 ? { free: true } : { i, emoji: D.BINGO_WORDS[i].emoji, es: D.BINGO_WORDS[i].es })),
+          marks: g.marks[pid] || [], winners: g.winners.map((w) => P(w)?.name || '?'),
+          remaining: D.BINGO_WORDS.length - g.called.length,
+        };
+      } else if (g.type === 'tienda') {
+        const s = g.state[pid];
+        base.game = {
+          type: 'tienda', phase: g.phase, showDigits: g.showDigits,
+          list: s ? s.list.map(({ id, qty }) => listLine(id, qty)) : [],
+          budget: s ? s.budget : 0, budgetWords: s ? D.pesos(s.budget) : '',
+          done: s ? s.done : false, place: s ? s.place : null,
+          finished: g.finished.map((f) => ({ name: P(f.pid)?.name || '?', pts: f.pts })),
+        };
+      } else if (g.type === 'stop') {
+        base.game = {
+          type: 'stop', phase: g.phase, letter: g.letter, categories: g.categories,
+          stoppedBy: g.stoppedBy ? P(g.stoppedBy)?.name : null, endsAt: g.endsAt,
+          mine: g.answers[pid] || {}, round: g.round, lastPoints: g.lastPoints,
+        };
+        if (g.phase === 'review' || g.phase === 'scored') {
+          base.game.all = Object.entries(g.answers).map(([p, a]) => ({ pid: p, name: P(p)?.name || '?', answers: a }));
+          base.game.invalid = g.invalid; base.game.points = g.points;
+        }
+      } else if (g.type === 'novela') {
+        base.game = {
+          type: 'novela', phase: g.phase, scene: g.scene, endsAt: g.endsAt,
+          cast: g.order.filter((p) => g.cast[p]).map((p) => ({ pid: p, name: P(p)?.name || '?', role: g.cast[p].role, emoji: g.cast[p].emoji })),
+          mine: g.cast[pid] || null, myVote: g.votes[pid] || null,
+          votesIn: Object.keys(g.votes).length, results: g.phase === 'results' ? g.results : null,
+        };
+      }
+      return base;
+    }
+    function listLine(id, qty) {
+      const it = D.SHOP_ITEMS.find((x) => x.id === id);
+      const n = (it.g === 'f' ? NUM_F : NUM_M)[qty];
+      return { id, qty, emoji: it.emoji, text: `${n} ${qty === 1 ? it.one : it.many}` };
+    }
+    // Un solo mensaje con la vista de cada jugador (agrupado para no saturar la red)
+    function broadcast() {
+      if (dirty) return; dirty = true;
+      setTimeout(() => {
+        dirty = false;
+        // parte compartida + parte privada de cada jugador (cartón, lista, papel…)
+        const PRIVATE = ['card', 'marks', 'list', 'budget', 'budgetWords', 'done', 'place', 'mine', 'myVote'];
+        let shared = null; const per = {};
+        for (const p of Object.values(room.players)) {
+          if (!p.online) continue;
+          const v = view(p.pid);
+          per[p.pid] = {};
+          if (v.game) for (const k of PRIVATE) if (k in v.game) { per[p.pid][k] = v.game[k]; delete v.game[k]; }
+          if (!shared) { delete v.me; shared = v; }
+        }
+        if (shared) toAll('views', { shared, per });
+      }, 30);
+    }
+
+    // ---------- BINGO ----------
+    function startBingo(opts) {
+      const g = { type: 'bingo', phase: 'playing', called: [], cards: {}, marks: {}, winners: [], showWords: !!opts.showWords };
+      room.game = g;
+      for (const pid of Object.keys(room.players)) dealBingo(g, pid);
+      sysMsg('🎱 ¡Empieza el BINGO! Escucha la palabra y marca el dibujo correcto.');
+    }
+    function dealBingo(g, pid) {
+      const pick = shuffle(D.BINGO_WORDS.map((_, i) => i)).slice(0, 24);
+      pick.splice(12, 0, -1);
+      g.cards[pid] = pick; g.marks[pid] = [12];
+    }
+    function bingoCall() {
+      const g = room.game; if (!g || g.type !== 'bingo' || g.phase !== 'playing') return;
+      const left = D.BINGO_WORDS.map((_, i) => i).filter((i) => !g.called.includes(i));
+      if (!left.length) { g.phase = 'over'; stopAuto(); sysMsg('Se acabaron las palabras.'); return broadcast(); }
+      g.called.push(left[rand(left.length)]);
+      toAll('speak', D.BINGO_WORDS[g.called[g.called.length - 1]].es);
+      broadcast();
+    }
+    function stopAuto() { if (rt.auto) { clearInterval(rt.auto); rt.auto = null; } }
+
+    // ---------- TIENDA ----------
+    function startTienda(opts) {
+      const g = { type: 'tienda', phase: 'playing', state: {}, finished: [], showDigits: !!opts.showDigits };
+      room.game = g;
+      for (const pid of Object.keys(room.players)) dealTienda(g, pid);
+      sysMsg('🛒 ¡Abre LA TIENDA! Lee tu lista, compra exactamente eso y calcula el total.');
+    }
+    function dealTienda(g, pid) {
+      const n = 3 + rand(2);
+      const list = shuffle(D.SHOP_ITEMS).slice(0, n).map((it) => ({ id: it.id, qty: 1 + rand(it.price > 5000 ? 2 : 5) }));
+      const total = list.reduce((s, l) => s + l.qty * D.SHOP_ITEMS.find((x) => x.id === l.id).price, 0);
+      const budget = Math.ceil((total + 2000 + rand(8) * 1000) / 1000) * 1000;
+      g.state[pid] = { list, total, budget, done: false, place: null, tries: 0 };
+    }
+
+    // ---------- STOP ----------
+    function startStop(opts) {
+      const prev = room.game && room.game.type === 'stop' ? room.game : null;
+      const used = prev ? prev.used : [];
+      const pool = D.STOP_LETTERS.filter((l) => !used.includes(l));
+      const letters = pool.length ? pool : D.STOP_LETTERS;
+      const letter = letters[rand(letters.length)];
+      const seconds = Math.max(30, Math.min(300, Number(opts.seconds) || 120));
+      const g = {
+        type: 'stop', phase: 'writing', letter, categories: D.STOP_CATEGORIES,
+        answers: {}, invalid: {}, points: {}, stoppedBy: null, endsAt: Date.now() + seconds * 1000,
+        used: [...used, letter], round: (prev ? prev.round : 0) + 1, lastPoints: null,
+      };
+      for (const pid of Object.keys(room.players)) g.answers[pid] = {};
+      room.game = g;
+      armStopTimer();
+      sysMsg(`✋ ¡STOP! Ronda ${g.round}: palabras que empiecen con la letra «${letter}».`);
+    }
+    function armStopTimer() {
+      const g = room.game; clearTimers();
+      rt.timers.push(setTimeout(() => stopNow(null), Math.max(0, g.endsAt - Date.now())));
+    }
+    function stopNow(byPid) {
+      const g = room.game; if (!g || g.type !== 'stop' || g.phase !== 'writing') return;
+      g.phase = 'stopping'; g.stoppedBy = byPid; g.endsAt = Date.now() + 3000;
+      clearTimers();
+      sysMsg(byPid ? `🛑 ¡${P(byPid)?.name} dijo STOP! 3 segundos…` : '⏰ ¡Se acabó el tiempo!');
+      broadcast();
+      rt.timers.push(setTimeout(() => { g.phase = 'review'; broadcast(); }, byPid ? 3000 : 500));
+    }
+    function scoreStop() {
+      const g = room.game; g.points = {};
+      for (const cat of g.categories) {
+        const counts = {};
+        const valid = (pid) => {
+          const a = norm(g.answers[pid]?.[cat]);
+          return a && a.startsWith(norm(g.letter)) && !g.invalid[`${pid}|${cat}`] ? a : null;
+        };
+        for (const pid of Object.keys(g.answers)) { const a = valid(pid); if (a) counts[a] = (counts[a] || 0) + 1; }
+        for (const pid of Object.keys(g.answers)) {
+          const a = valid(pid);
+          g.points[pid] = g.points[pid] || {}; g.points[pid][cat] = !a ? 0 : counts[a] > 1 ? 50 : 100;
+        }
+      }
+      const totals = {};
+      for (const [pid, byCat] of Object.entries(g.points)) { totals[pid] = Object.values(byCat).reduce((a, b) => a + b, 0); addScore(pid, totals[pid]); }
+      g.lastPoints = totals; g.phase = 'scored';
+      const best = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
+      if (best) sysMsg(`🏆 Ronda ${g.round}: ${P(best[0])?.name} hizo ${best[1]} puntos.`);
+    }
+
+    // ---------- TELENOVELA ----------
+    function startNovela(opts) {
+      const pids = shuffle(connected().map((p) => p.pid));
+      const roles = shuffle(D.NOVELA_ROLES);
+      const narr = roles.findIndex((r) => r.role.startsWith('El narrador'));
+      if (narr > 0) roles.unshift(roles.splice(narr, 1)[0]);
+      const g = { type: 'novela', phase: 'casting', scene: D.NOVELA_SCENES[rand(D.NOVELA_SCENES.length)], cast: {}, order: [], votes: {}, results: null, endsAt: null,
+        minutes: Math.max(2, Math.min(15, Number(opts.minutes) || 5)) };
+      pids.forEach((p, i) => castNovela(g, p, roles[i % roles.length]));
+      room.game = g;
+      sysMsg(`🎭 ¡Escena de telenovela! «${g.scene.title}». Lean su papel y sus frases secretas.`);
+    }
+    function castNovela(g, pid, role = D.NOVELA_ROLES[rand(D.NOVELA_ROLES.length)]) {
+      g.cast[pid] = { ...role, lines: shuffle(D.NOVELA_LINES).slice(0, 2) };
+      if (!g.order.includes(pid)) g.order.push(pid);
+    }
+    function armNovelaTimer() {
+      const g = room.game; clearTimers();
+      rt.timers.push(setTimeout(() => { if (g.phase === 'acting') { g.phase = 'voting'; broadcast(); } }, Math.max(0, g.endsAt - Date.now())));
+    }
+    function scoreNovela() {
+      const g = room.game; const tally = {};
+      for (const v of Object.values(g.votes)) tally[v] = (tally[v] || 0) + 1;
+      const rows = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+      g.results = rows.map(([p, n], i) => {
+        const pts = n * 50 + (i === 0 ? 150 : 0);
+        addScore(p, pts);
+        return { name: P(p)?.name || '?', role: g.cast[p]?.role, votes: n, pts };
+      });
+      for (const p of g.order) if (!tally[p]) addScore(p, 30);
+      g.phase = 'results';
+      if (g.results[0]) { sysMsg(`🏆 ¡Premio a la mejor actuación para ${g.results[0].name} (${g.results[0].role})!`); toAll('celebrate', g.results[0].name); }
+    }
+
+    function clearTimers() { rt.timers.forEach(clearTimeout); rt.timers = []; }
+    function endGame() { stopAuto(); clearTimers(); room.game = null; }
+
+    // ---------- acciones ----------
+    const isHost = (pid) => room.hostPid === pid;
+
+    function handle(pid, ev, args, ack) {
+      args = args || [];
+      const me = P(pid);
+      if (ev === 'join') return join(pid, args[0] || {}, ack);
+      if (!me) return; // aún no se ha unido
+      switch (ev) {
+        case 'chat': {
+          const now = Date.now(); if (now - (lastChat[pid] || 0) < 500) return; lastChat[pid] = now;
+          const t = clean(args[0], 300); if (t) pushChat({ pid, name: me.name, avatar: me.avatar, text: t });
+          return;
+        }
+        case 'react':
+          if (['👏', '😂', '❤️', '🎉', '🔥', '🇨🇴', '🇧🇷'].includes(args[0])) toAll('react', { emoji: args[0], name: me.name });
+          return;
+        case 'host': if (isHost(pid)) hostAction(pid, args[0], args[1] || {}); return;
+        case 'bingoMark': return bingoMark(pid, args[0]);
+        case 'bingoClaim': return bingoClaim(pid);
+        case 'tiendaBuy': return tiendaBuy(pid, args[0], args[1]);
+        case 'stopAnswer': {
+          const g = room.game; if (g?.type !== 'stop' || g.phase !== 'writing' || !g.categories.includes(args[0])) return;
+          g.answers[pid] = g.answers[pid] || {}; g.answers[pid][args[0]] = clean(args[1], 40); return;
+        }
+        case 'stopPress': {
+          const g = room.game; if (g?.type !== 'stop' || g.phase !== 'writing') return;
+          const answers = args[0];
+          g.answers[pid] = g.answers[pid] || {};
+          if (answers && typeof answers === 'object') for (const c of g.categories) if (answers[c] != null) g.answers[pid][c] = clean(answers[c], 40);
+          const a = g.answers[pid];
+          if (!g.categories.every((c) => norm(a[c]).startsWith(norm(g.letter)))) return toOne(pid, 'toast', `✍️ Para decir STOP necesitas todas las categorías con la letra «${g.letter}».`);
+          return stopNow(pid);
+        }
+        case 'novelaVote': {
+          const g = room.game; if (g?.type !== 'novela' || g.phase !== 'voting') return;
+          if (args[0] === pid) return toOne(pid, 'toast', '😅 ¡No puedes votar por ti!');
+          if (!g.cast[args[0]]) return;
+          g.votes[pid] = args[0]; return broadcast();
+        }
+      }
+    }
+
+    function join(pid, data, ack) {
+      const name = clean(data.name, 20);
+      pid = clean(pid, 40);
+      if (!name || !pid) return ack?.({ error: 'Escribe tu nombre.' });
+      const avatar = AVATARS.includes(data.avatar) ? data.avatar : AVATARS[rand(AVATARS.length)];
+      let p = P(pid); const isNew = !p;
+      if (!p) { p = { pid, name, avatar, score: 0 }; room.players[pid] = p; }
+      p.name = name; p.avatar = avatar; p.online = true;
+      if (!room.hostPid || !P(room.hostPid)?.online) room.hostPid = pid;
+      const g = room.game;
+      if (g?.type === 'bingo' && !g.cards[pid]) dealBingo(g, pid);
+      if (g?.type === 'tienda' && !g.state[pid]) dealTienda(g, pid);
+      if (g?.type === 'stop' && !g.answers[pid]) g.answers[pid] = {};
+      if (g?.type === 'novela' && !g.cast[pid] && g.phase === 'casting') castNovela(g, pid);
+      ack?.({ ok: true, code: room.code, chat: room.chat });
+      if (isNew) sysMsg(`${avatar} ¡Bienvenido/a, ${name}!`);
+      broadcast();
+    }
+
+    function hostAction(pid, action, opts) {
+      switch (action) {
+        case 'start':
+          endGame();
+          if (opts.type === 'bingo') startBingo(opts);
+          else if (opts.type === 'tienda') startTienda(opts);
+          else if (opts.type === 'stop') startStop(opts);
+          else if (opts.type === 'novela') startNovela(opts);
+          if (room.game && room.game.type !== room.lastHowTo) { howTo(room.game.type); room.lastHowTo = room.game.type; }
+          break;
+        case 'howto': if (room.game) howTo(room.game.type); break;
+        case 'end': room.lastHowTo = null; endGame(); sysMsg('De vuelta al salón 🏠'); break;
+        case 'topic': room.topic = D.TALK_TOPICS[rand(D.TALK_TOPICS.length)]; sysMsg(`💬 Tema de charla: ${room.topic}`); break;
+        case 'falseFriend': {
+          const f = D.FALSE_FRIENDS[rand(D.FALSE_FRIENDS.length)];
+          room.topic = `🇧🇷↔🇨🇴 Falso amigo: «${f.es}» — ${f.tip}`; sysMsg(room.topic); break;
+        }
+        case 'clearTopic': room.topic = null; break;
+        case 'makeHost':
+          if (P(opts.pid)?.online) { room.hostPid = opts.pid; sysMsg(`${P(opts.pid).name} ahora es anfitrión/a 🎙️`); }
+          break;
+        case 'points': {
+          const pts = Math.max(-500, Math.min(500, Number(opts.pts) || 0));
+          if (P(opts.pid) && pts) { addScore(opts.pid, pts); sysMsg(`${pts > 0 ? '⭐' : '➖'} ${P(opts.pid).name} ${pts > 0 ? '+' : ''}${pts} puntos`); }
+          break;
+        }
+        case 'resetScores': Object.values(room.players).forEach((p) => (p.score = 0)); sysMsg('Puntajes reiniciados.'); break;
+        case 'kick':
+          if (P(opts.pid) && opts.pid !== pid) { delete room.players[opts.pid]; toOne(opts.pid, 'kicked'); }
+          break;
+        case 'bingoCall': bingoCall(); return;
+        case 'bingoAuto': {
+          if (room.game?.type !== 'bingo') return;
+          if (rt.auto) stopAuto();
+          else { const s = Math.max(5, Math.min(30, Number(opts.seconds) || 10)); rt.auto = setInterval(bingoCall, s * 1000); bingoCall(); }
+          break;
+        }
+        case 'tiendaEnd': if (room.game?.type === 'tienda') { room.game.phase = 'over'; sysMsg('🔒 La tienda cerró.'); } break;
+        case 'novelaAction': {
+          const g = room.game; if (g?.type !== 'novela' || g.phase !== 'casting') return;
+          g.phase = 'acting'; g.endsAt = Date.now() + g.minutes * 60000; armNovelaTimer();
+          sysMsg('🎬 ¡Luces, cámara, ACCIÓN!'); break;
+        }
+        case 'novelaVote': { const g = room.game; if (g?.type !== 'novela' || g.phase !== 'acting') return; clearTimers(); g.phase = 'voting'; sysMsg('🗳️ ¡A votar por la mejor actuación!'); break; }
+        case 'novelaResults': if (room.game?.type === 'novela' && room.game.phase === 'voting') scoreNovela(); break;
+        case 'stopForce': stopNow(null); return;
+        case 'stopInvalid': {
+          const g = room.game; if (g?.type !== 'stop' || g.phase !== 'review') return;
+          const k = `${opts.pid}|${opts.cat}`; g.invalid[k] = !g.invalid[k]; break;
+        }
+        case 'stopScore': if (room.game?.type === 'stop' && room.game.phase === 'review') scoreStop(); break;
+        default: return;
+      }
+      broadcast();
+    }
+
+    function bingoMark(pid, cell) {
+      const g = room.game; if (g?.type !== 'bingo' || g.phase !== 'playing') return;
+      const card = g.cards[pid]; const marks = g.marks[pid]; if (!card) return;
+      cell = Number(cell); if (!(cell >= 0 && cell < 25) || cell === 12) return;
+      const at = marks.indexOf(cell);
+      if (at >= 0) marks.splice(at, 1);
+      else if (g.called.includes(card[cell])) marks.push(cell);
+      else return toOne(pid, 'toast', '🙊 ¡Esa palabra todavía no la han cantado!');
+      broadcast();
+    }
+    function bingoClaim(pid) {
+      const g = room.game; if (g?.type !== 'bingo' || g.phase !== 'playing') return;
+      const marks = g.marks[pid]; const card = g.cards[pid]; if (!card) return;
+      const ok = LINES.some((line) => line.every((c) => c === 12 || (marks.includes(c) && g.called.includes(card[c]))));
+      if (!ok) return toOne(pid, 'toast', '❌ Todavía no tienes una línea completa.');
+      if (g.winners.includes(pid)) return;
+      g.winners.push(pid);
+      const pts = [300, 200, 100][g.winners.length - 1] || 50;
+      addScore(pid, pts);
+      sysMsg(`🎉 ¡BINGO de ${P(pid).name}! +${pts} puntos`);
+      toAll('celebrate', P(pid).name);
+      if (g.winners.length >= 3) { g.phase = 'over'; stopAuto(); }
+      broadcast();
+    }
+    function tiendaBuy(pid, cart, total) {
+      const g = room.game; if (g?.type !== 'tienda' || g.phase !== 'playing') return;
+      const s = g.state[pid]; if (!s || s.done) return;
+      s.tries++;
+      const want = Object.fromEntries(s.list.map((l) => [l.id, l.qty]));
+      const got = {}; for (const [id, q] of Object.entries(cart || {})) { const n = Math.floor(Number(q)); if (n > 0) got[id] = n; }
+      const same = Object.keys(want).length === Object.keys(got).length && Object.entries(want).every(([id, q]) => got[id] === q);
+      if (!same) {
+        const missing = s.list.filter((l) => got[l.id] !== l.qty).length;
+        const extra = Object.keys(got).filter((id) => !want[id]).length;
+        return toOne(pid, 'toast', `🧺 Tu canasta no coincide con la lista${missing ? ` (${missing} producto(s) con cantidad incorrecta)` : ''}${extra ? ` (${extra} producto(s) que no están en la lista)` : ''}.`);
+      }
+      if (Number(total) !== s.total) return toOne(pid, 'toast', `🧮 La canasta está bien, pero el total no es ${Number(total) || 0}. ¡Suma otra vez!`);
+      s.done = true; s.place = g.finished.length + 1;
+      const pts = Math.max(50, ([300, 220, 160, 120, 100][s.place - 1] || 80) - Math.min(40, (s.tries - 1) * 10));
+      g.finished.push({ pid, pts }); addScore(pid, pts);
+      sysMsg(`🛍️ ${P(pid).name} pagó ${D.pesos(s.total)} y terminó de ${s.place}º (+${pts}). Vueltas: ${D.pesos(s.budget - s.total)}.`);
+      if (connected().every((p) => g.state[p.pid]?.done)) { g.phase = 'over'; sysMsg('✅ ¡Todos terminaron sus compras!'); }
+      broadcast();
+    }
+
+    // Lista de quién está conectado (viene de Supabase Presence)
+    function presence(onlinePids) {
+      const set = new Set(onlinePids); let changed = false;
+      for (const p of Object.values(room.players)) {
+        const on = set.has(p.pid);
+        if (!!p.online !== on) { p.online = on; changed = true; }
+      }
+      if (changed) { ensureHost(); broadcast(); }
+    }
+
+    // Al continuar desde una copia guardada, vuelve a armar los temporizadores
+    if (snapshot && room.game) {
+      const g = room.game;
+      if (g.type === 'stop' && g.phase === 'writing') armStopTimer();
+      if (g.type === 'stop' && g.phase === 'stopping') g.phase = 'review';
+      if (g.type === 'novela' && g.phase === 'acting') armNovelaTimer();
+    }
+
+    return {
+      handle, presence, broadcast,
+      serialize: () => JSON.parse(JSON.stringify(room)),
+      destroy: () => { stopAuto(); clearTimers(); },
+    };
+  }
+
+  const API = { createEngine };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
+})(typeof window !== 'undefined' ? window : globalThis);

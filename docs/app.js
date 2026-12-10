@@ -1,6 +1,5 @@
 /* Cliente – Spanish Languages Club 2026 */
 const $ = (s, el = document) => el.querySelector(s);
-const socket = io();
 
 // ---------- helpers DOM seguros (todo texto va por textContent) ----------
 function h(tag, attrs = {}, ...kids) {
@@ -24,6 +23,7 @@ if (!pid) { pid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random(
 const AVATARS = ['🦜', '🐆', '🐸', '🦋', '🐢', '🦙', '🐬', '🌺', '☕', '🌽', '🎸', '🥑', '🌞', '🍍', '🐻', '🦊'];
 let avatar = localStorage.getItem('slc_avatar') || AVATARS[Math.floor(Math.random() * AVATARS.length)];
 let S = null; // estado de la sala
+const socket = createSocket(pid);
 let muted = localStorage.getItem('slc_muted') === '1';
 
 // ---------- ambiente ----------
@@ -78,8 +78,12 @@ function join(create) {
   if (!name) return ($('#joinErr').textContent = '✍️ Escribe tu nombre primero.');
   if (!create && !code) return ($('#joinErr').textContent = 'Escribe el código o crea una sala nueva.');
   localStorage.setItem('slc_name', name);
-  socket.emit('join', { name, avatar, pid, code, create }, (res) => {
+  const btns = [$('#joinBtn'), $('#createBtn')]; btns.forEach((b) => (b.disabled = true));
+  $('#joinErr').textContent = ''; $('#joinErr').classList.add('muted'); $('#joinErr').textContent = create ? '🎉 Creando la sala…' : '🔎 Buscando la sala…';
+  socket.join({ name, avatar, code, create }).then((res) => {
+    btns.forEach((b) => (b.disabled = false)); $('#joinErr').classList.remove('muted');
     if (res.error) { $('#joinErr').textContent = res.error; return; }
+    $('#joinErr').textContent = '';
     localStorage.setItem('slc_code', res.code);
     history.replaceState(null, '', `?sala=${res.code}`);
     $('#lobby').classList.add('hidden'); $('#roomView').classList.remove('hidden'); $('#roomBadge').classList.remove('hidden');
@@ -99,16 +103,14 @@ const setMuteIcon = () => ($('#muteBtn').textContent = muted ? '🔇' : '🔊');
 setMuteIcon();
 $('#muteBtn').onclick = () => { muted = !muted; localStorage.setItem('slc_muted', muted ? '1' : '0'); setMuteIcon(); if (!muted) speak('¡Hola!'); };
 
-// reconexión automática
-socket.on('connect', () => {
-  if (S?.code) socket.emit('join', { name: localStorage.getItem('slc_name'), avatar, pid, code: S.code }, () => {});
-});
+// volver a entrar solo si recargas la página
+if (urlCode && localStorage.getItem('slc_name') && urlCode.toUpperCase() === localStorage.getItem('slc_code')) join(false);
 socket.on('kicked', () => { alert('El anfitrión te sacó de la sala.'); localStorage.removeItem('slc_code'); location.href = location.pathname; });
 
 // ---------- CHAT ----------
 const QUICK = ['¡Hola a todos! 👋', '¡Qué chévere! 😎', '¡Bacano!', '¿Cómo se dice…?', '¡Buena esa! 👏', 'No entendí, ¿puedes repetir?', '¡Felicitaciones! 🎉', '¡Muchas gracias!', '¡Qué pena contigo!', 'Saudades… ¡digo, nostalgia! 🇧🇷'];
 QUICK.forEach((q) => $('#quick').append(h('button', { type: 'button', onclick: () => socket.emit('chat', q) }, q)));
-['👏', '😂', '❤️', '🎉', '🔥', '🇨🇴'].forEach((e) => $('#reacts').append(h('button', { type: 'button', title: 'Reaccionar', onclick: () => socket.emit('react', e) }, e)));
+['👏', '😂', '❤️', '🎉', '🔥', '🇨🇴', '🇧🇷'].forEach((e) => $('#reacts').append(h('button', { type: 'button', title: 'Reaccionar', onclick: () => socket.emit('react', e) }, e)));
 $('#chatForm').onsubmit = (e) => { e.preventDefault(); const v = $('#chatInput').value.trim(); if (v) socket.emit('chat', v); $('#chatInput').value = ''; };
 function addMsg(m) {
   const box = $('#msgs');
@@ -123,7 +125,6 @@ socket.on('react', ({ emoji }) => { const s = h('span', { style: `left:${10 + Ma
 socket.on('toast', toast);
 socket.on('speak', speak);
 socket.on('celebrate', () => confetti());
-socket.on('bingoAuto', (on) => { bingoAuto = on; if (S) render(); });
 
 // ---------- ESTADO ----------
 let lastKey = '';
@@ -166,7 +167,6 @@ function renderTopic() {
   t.append(h('span', {}, S.topic), isHost() ? h('button', { title: 'Quitar', onclick: () => socket.emit('host', 'clearTopic') }, '✖') : null);
 }
 
-let bingoAuto = false;
 function renderHostBar() {
   const bar = $('#hostBar');
   if (!isHost()) return bar.classList.add('hidden');
@@ -183,7 +183,7 @@ function renderHostBar() {
       h('label', { title: 'Mostrar la palabra escrita debajo del dibujo (más fácil)' }, h('input', { type: 'checkbox', id: 'optWords' }), 'Bingo fácil'),
       h('label', { title: 'Mostrar el precio también en números (más fácil)' }, h('input', { type: 'checkbox', id: 'optDigits' }), 'Tienda fácil'));
   } else {
-    if (g.type === 'bingo' && g.phase === 'playing') bar.append(b('📣 Cantar palabra', 'yellow', () => socket.emit('host', 'bingoCall')), b(bingoAuto ? '⏸️ Pausar automático' : '▶️ Automático (10 s)', 'white', () => socket.emit('host', 'bingoAuto', { seconds: 10 })));
+    if (g.type === 'bingo' && g.phase === 'playing') bar.append(b('📣 Cantar palabra', 'yellow', () => socket.emit('host', 'bingoCall')), b(g.auto ? '⏸️ Pausar automático' : '▶️ Automático (10 s)', 'white', () => socket.emit('host', 'bingoAuto', { seconds: 10 })));
     if (g.type === 'tienda' && g.phase === 'playing') bar.append(b('🔒 Cerrar la tienda', 'white', () => socket.emit('host', 'tiendaEnd')));
     if (g.type === 'tienda' && g.phase === 'over') bar.append(b('🔁 Otra ronda', 'green', () => socket.emit('host', 'start', { type: 'tienda' })));
     if (g.type === 'bingo' && g.phase === 'over') bar.append(b('🔁 Otro bingo', 'blue', () => socket.emit('host', 'start', { type: 'bingo', showWords: g.showWords })));
@@ -251,7 +251,7 @@ function renderTienda(g) {
   const gameId = g.list.map((l) => l.id + l.qty).join();
   if (gameId !== cartGame) { cart = {}; totalInput = ''; cartGame = gameId; }
   const shelf = h('div', { class: 'shelf' });
-  g.shop.forEach((it) => {
+  D.SHOP_ITEMS.map(({ id, emoji, one, price }) => ({ id, emoji, name: one, priceWords: D.pesos(price), price: g.showDigits ? price : null })).forEach((it) => {
     const q = cart[it.id] || 0;
     shelf.append(h('div', { class: 'item' + (q ? ' in' : ''), 'data-id': it.id },
       h('div', { class: 'em' }, it.emoji), h('div', { class: 'nm' }, it.name),
