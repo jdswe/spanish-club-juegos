@@ -30,7 +30,7 @@
    * @param {object} [snapshot] estado guardado para continuar una sala
    */
   function createEngine(code, send, snapshot) {
-    const room = snapshot ? JSON.parse(JSON.stringify(snapshot)) : { code, hostPid: null, players: {}, chat: [], game: null, topic: null, lastHowTo: null };
+    const room = snapshot ? JSON.parse(JSON.stringify(snapshot)) : { code, hostPid: null, players: {}, chat: [], game: null, topic: null, lastHowTo: null, podium: null };
     room.code = code;
     const rt = { timers: [], auto: null }; // cosas que no se guardan
     let dirty = false;
@@ -61,7 +61,7 @@
     function view(pid) {
       const g = room.game;
       const base = {
-        code: room.code, me: pid, hostPid: room.hostPid, topic: room.topic,
+        code: room.code, me: pid, hostPid: room.hostPid, topic: room.topic, podium: room.podium || null,
         players: Object.values(room.players).map(({ pid, name, avatar, score, online }) => ({ pid, name, avatar, score, online: !!online })),
         game: null,
       };
@@ -166,8 +166,7 @@
     }
 
     // ---------- STOP ----------
-    function startStop(opts) {
-      const prev = room.game && room.game.type === 'stop' ? room.game : null;
+    function startStop(opts, prev) {
       const used = prev ? prev.used : [];
       const pool = D.STOP_LETTERS.filter((l) => !used.includes(l));
       const letters = pool.length ? pool : D.STOP_LETTERS;
@@ -250,6 +249,21 @@
       if (g.results[0]) { sysMsg(`🏆 ¡Premio a la mejor actuación para ${g.results[0].name} (${g.results[0].role})!`); toAll('celebrate', g.results[0].name); }
     }
 
+    const TITLES = { bingo: '🎱 Bingo', tienda: '🛒 La Tienda', stop: '✋ Stop', novela: '🎭 Telenovela' };
+    function showResults() {
+      const g = room.game; if (!g) return;
+      if (g.type === 'stop' && g.phase === 'review') scoreStop();
+      const base = g.startScores || {};
+      const rows = Object.values(room.players)
+        .map((p) => ({ name: p.name, avatar: p.avatar, gained: p.score - (base[p.pid] ?? 0), total: p.score }))
+        .sort((a, b) => b.gained - a.gained || b.total - a.total);
+      room.podium = { title: TITLES[g.type] || 'Juego', rounds: g.type === 'stop' ? g.round : null, rows };
+      endGame();
+      const w = rows[0];
+      sysMsg(w && w.gained > 0 ? `🏆 Resultados de ${room.podium.title}: ¡ganó ${w.name} con ${w.gained} puntos!` : `🏆 Resultados de ${room.podium.title}`);
+      if (w && w.gained > 0) toAll('celebrate', w.name);
+    }
+
     function clearTimers() { rt.timers.forEach(clearTimeout); rt.timers = []; }
     function endGame() { stopAuto(); clearTimers(); room.game = null; }
 
@@ -306,6 +320,7 @@
       p.name = name; p.avatar = avatar; p.online = true;
       if (!room.hostPid || !P(room.hostPid)?.online) room.hostPid = pid;
       const g = room.game;
+      if (g && g.startScores && !(pid in g.startScores)) g.startScores[pid] = p.score;
       if (g?.type === 'bingo' && !g.cards[pid]) dealBingo(g, pid);
       if (g?.type === 'tienda' && !g.state[pid]) dealTienda(g, pid);
       if (g?.type === 'stop' && !g.answers[pid]) g.answers[pid] = {};
@@ -317,16 +332,21 @@
 
     function hostAction(pid, action, opts) {
       switch (action) {
-        case 'start':
+        case 'start': {
+          const prevStop = room.game?.type === 'stop' ? room.game : null;
           endGame();
           if (opts.type === 'bingo') startBingo(opts);
           else if (opts.type === 'tienda') startTienda(opts);
-          else if (opts.type === 'stop') startStop(opts);
+          else if (opts.type === 'stop') startStop(opts, prevStop);
           else if (opts.type === 'novela') startNovela(opts);
+          room.podium = null;
+          if (room.game) room.game.startScores = opts.type === 'stop' && prevStop ? prevStop.startScores : Object.fromEntries(Object.values(room.players).map((p) => [p.pid, p.score]));
           if (room.game && room.game.type !== room.lastHowTo) { howTo(room.game.type); room.lastHowTo = room.game.type; }
           break;
+        }
+        case 'results': showResults(); break;
         case 'howto': if (room.game) howTo(room.game.type); break;
-        case 'end': room.lastHowTo = null; endGame(); sysMsg('De vuelta al salón 🏠'); break;
+        case 'end': room.lastHowTo = null; room.podium = null; endGame(); sysMsg('De vuelta al salón 🏠'); break;
         case 'topic': room.topic = D.TALK_TOPICS[rand(D.TALK_TOPICS.length)]; sysMsg(`💬 Tema de charla: ${room.topic}`); break;
         case 'falseFriend': {
           const f = D.FALSE_FRIENDS[rand(D.FALSE_FRIENDS.length)];

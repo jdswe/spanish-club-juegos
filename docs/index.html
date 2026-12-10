@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
   <!-- Ambiente de fiesta -->
@@ -29,6 +29,7 @@
     </div>
     <div class="room-badge hidden" id="roomBadge">
       <span>Sala</span><b id="roomCode">----</b>
+      <button class="ghost small" id="presentBtn" title="Para compartir pantalla en Teams: oculta tu cartón, lista y papel secreto">📺 Modo presentador</button>
       <button class="ghost small" id="copyLink" title="Copiar enlace de invitación">🔗 Invitar</button>
       <button class="ghost small" id="muteBtn" title="Voz del bingo">🔊</button>
     </div>
@@ -94,9 +95,9 @@
   <div id="floatReacts" class="float-reacts"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="data.js"></script>
-  <script src="engine.js"></script>
-  <script src="net.js"></script>
-  <script src="app.js"></script>
+  <script src="data.js?v=3"></script>
+  <script src="engine.js?v=3"></script>
+  <script src="net.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

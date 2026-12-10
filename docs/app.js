@@ -128,18 +128,37 @@ socket.on('celebrate', () => confetti());
 
 // ---------- ESTADO ----------
 let lastKey = '';
+// ---------- MODO PRESENTADOR (para compartir pantalla en Teams) ----------
+let presenter = localStorage.getItem('slc_presenter') === '1';
+function setPresenter(on) {
+  presenter = on; localStorage.setItem('slc_presenter', on ? '1' : '0');
+  document.body.classList.toggle('presenter', on);
+  $('#presentBtn').textContent = on ? '📺 Salir de presentar' : '📺 Modo presentador';
+  if (on) toast('📺 Modo presentador: tu cartón, lista y papel secreto quedan ocultos. ¡Ya puedes compartir pantalla!');
+  if (S) { lastKey = ''; render(); }
+}
+$('#presentBtn').onclick = () => setPresenter(!presenter);
+setPresenter(presenter);
+const joinUrl = () => `${location.origin}${location.pathname}`.replace(/^https?:\/\//, '').replace(/\/$/, '');
+function joinStrip() {
+  return h('div', { class: 'join-strip' },
+    h('span', {}, '📱 Entra desde tu celular:'), h('b', { class: 'url' }, joinUrl()),
+    h('span', {}, 'Código de sala:'), h('b', { class: 'code' }, S.code));
+}
 socket.on('state', (st) => { S = st; render(); });
 const isHost = () => S && S.hostPid === pid;
 
 function render() {
   renderPlayers(); renderHostBar(); renderTopic();
   const g = S.game;
-  const key = !g ? 'hall' : g.type === 'stop' ? `stop${g.round}${g.phase}` : g.type === 'tienda' ? `tienda${g.phase}${g.done}` : g.type === 'novela' ? `novela${g.phase}` : 'x';
+  const key = (presenter ? 'P' : '') + (!g ? (S.podium ? 'podium' + S.podium.title + JSON.stringify(S.podium.rows) : 'hall') : g.type === 'stop' ? `stop${g.round}${g.phase}` : g.type === 'tienda' ? `tienda${g.phase}${g.done}` : g.type === 'novela' ? `novela${g.phase}` : 'x');
   // en Stop (escribiendo) y Tienda no redibujamos los campos para no perder lo que se escribe
-  if (g && (g.type === 'stop' && g.phase === 'writing' || g.type === 'tienda' && g.phase === 'playing' && !g.done) && key === lastKey) { updateLive(); return; }
+  if (g && !presenter && (g.type === 'stop' && g.phase === 'writing' || g.type === 'tienda' && g.phase === 'playing' && !g.done) && key === lastKey) { updateLive(); return; }
   lastKey = key;
   const root = $('#game'); root.innerHTML = '';
-  if (!g) root.append(renderHall());
+  if (presenter && g) root.append(joinStrip());
+  if (!g && S.podium) root.append(renderPodium(S.podium));
+  else if (!g) root.append(renderHall());
   else if (g.type === 'bingo') root.append(renderBingo(g));
   else if (g.type === 'tienda') root.append(renderTienda(g));
   else if (g.type === 'stop') root.append(renderStop(g));
@@ -175,6 +194,7 @@ function renderHostBar() {
   const b = (txt, cls, fn, title) => h('button', { class: `btn small ${cls}`, onclick: fn, title }, txt);
   bar.append(h('span', { class: 'lbl' }, '🎙️ Anfitrión:'));
   if (!g) {
+    if (S.podium) bar.append(b('🏠 Volver al salón', 'white', () => socket.emit('host', 'end')));
     bar.append(
       b('🎱 Bingo', 'blue', () => socket.emit('host', 'start', { type: 'bingo', showWords: $('#optWords')?.checked })),
       b('🛒 La Tienda', 'green', () => socket.emit('host', 'start', { type: 'tienda', showDigits: $('#optDigits')?.checked })),
@@ -194,6 +214,7 @@ function renderHostBar() {
     if (g.type === 'novela' && g.phase === 'acting') bar.append(b('🗳️ Terminar y votar', 'yellow', () => socket.emit('host', 'novelaVote')));
     if (g.type === 'novela' && g.phase === 'voting') bar.append(b('🏆 Ver ganador', 'yellow', () => socket.emit('host', 'novelaResults')));
     if (g.type === 'novela' && g.phase === 'results') bar.append(b('🔁 Otra escena', 'white', () => socket.emit('host', 'start', { type: 'novela', minutes: 5 })));
+    bar.append(b('🏆 Terminar y mostrar resultados', 'yellow', () => socket.emit('host', 'results')));
     bar.append(b('❓ Reglas al chat', 'white', () => socket.emit('host', 'howto')));
     bar.append(b('🏠 Volver al salón', 'white', () => socket.emit('host', 'end')));
   }
@@ -204,6 +225,8 @@ function renderHostBar() {
 function renderHall() {
   const n = S.players.filter((p) => p.online).length;
   return h('div', { class: 'card hall' },
+    presenter ? h('div', { class: 'big-join' }, h('div', {}, '📱 Abre en tu celular o computador:'), h('div', { class: 'url' }, joinUrl()),
+      h('div', {}, 'y escribe el código'), h('div', { class: 'code' }, S.code), h('div', { class: 'muted' }, '🇧🇷 Abra o link no celular e digite o código da sala.')) : null,
     h('div', { class: 'big-emoji' }, '🇨🇴 🎉 🇧🇷'),
     h('h2', {}, '¡Fiesta de despedida! Gracias por este año 💛💚'),
     h('p', { class: 'sub' }, `Hay ${n} persona${n === 1 ? '' : 's'} conectada${n === 1 ? '' : 's'}. ${isHost() ? 'Elige un juego arriba 👆' : 'Esperando a que el/la anfitrión/a elija un juego… mientras tanto, ¡charlen! 💬'}`),
@@ -223,8 +246,35 @@ function renderHall() {
       h('i', { class: 'muted' }, '🇧🇷 Cada um joga na sua própria tela. Entrem na mesma sala, o anfitrião escolhe o jogo e as instruções aparecem no chat.'))); 
 }
 
+// ---------- RESULTADOS (podio) ----------
+function renderPodium(pd) {
+  const r = pd.rows; const order = [r[1], r[0], r[2]];
+  const podium = h('div', { class: 'podium' }, order.map((x, i) => x ? h('div', { class: `step s${[2, 1, 3][i]}` },
+    h('div', { class: 'pav' }, x.avatar), h('div', { class: 'pname' }, x.name), h('div', { class: 'ppts' }, `+${x.gained}`),
+    h('div', { class: 'block' }, ['🥈', '🥇', '🥉'][i])) : h('div', { class: 'step empty' })));
+  const rest = r.slice(3);
+  return h('div', { class: 'card results' },
+    h('h2', {}, `🏆 Resultados · ${pd.title}`),
+    h('p', { class: 'sub' }, `${pd.rounds ? `${pd.rounds} ronda${pd.rounds > 1 ? 's' : ''} · ` : ''}Puntos ganados en este juego. ¡Felicitaciones a todos! 👏`, h('br'), h('i', {}, '🇧🇷 Parabéns a todos!')),
+    podium,
+    rest.length ? h('ol', { class: 'rest', start: 4 }, rest.map((x) => h('li', {}, `${x.avatar} ${x.name}`, h('span', {}, `+${x.gained}`)))) : null,
+    h('p', { class: 'muted', style: 'text-align:center' }, 'La tabla 🏆 de la derecha muestra el puntaje total de la fiesta.'));
+}
+
 // ---------- BINGO ----------
 function renderBingo(g) {
+  if (presenter) {
+    return h('div', { class: 'card' },
+      h('h2', {}, '🎱 Bingo de palabras'),
+      h('p', { class: 'sub' }, 'Escuchen la palabra y márquenla en su cartón (en su celular). ¡Línea completa = BINGO!', h('br'), h('i', {}, '🇧🇷 Ouçam a palavra e marquem no cartão do celular.')),
+      h('div', { class: 'caller stage-caller' }, h('div', { class: 'lbl' }, 'Palabra cantada'),
+        h('div', { class: 'now' }, g.last ? g.last.es : '…'),
+        g.last ? h('button', { class: 'ghost', onclick: () => speak(g.last.es) }, '🔊 Repetir') : h('div', { class: 'lbl' }, 'Presiona «Cantar palabra» para empezar')),
+      g.winners.length ? h('p', { class: 'winners' }, '🏆 ¡BINGO! ', g.winners.join(' · ')) : null,
+      h('p', { class: 'muted', style: 'margin:12px 0 0' }, `Cantadas: ${g.called.length} · Quedan: ${g.remaining}`),
+      h('div', { class: 'called big' }, [...g.called].reverse().map((w) => h('span', {}, w.es))),
+      g.phase === 'over' ? h('p', { class: 'sub' }, '🏁 ¡Juego terminado!') : null);
+  }
   const card = h('div', { class: 'bcard' });
   g.card.forEach((c, i) => {
     if (c.free) return card.append(h('div', { class: 'cell free' }, '⭐', h('small', {}, 'LIBRE')));
@@ -248,6 +298,17 @@ function renderBingo(g) {
 // ---------- LA TIENDA ----------
 let cart = {}; let totalInput = ''; let cartGame = '';
 function renderTienda(g) {
+  if (presenter) {
+    const shelf = h('div', { class: 'shelf' }, D.SHOP_ITEMS.map((it) => h('div', { class: 'item' },
+      h('div', { class: 'em' }, it.emoji), h('div', { class: 'nm' }, it.one), h('div', { class: 'pr' }, D.pesos(it.price), g.showDigits ? h('div', {}, fmt(it.price)) : null))));
+    return h('div', { class: 'card' }, h('div', { class: 'awning' }),
+      h('h2', {}, '🛒 La Tienda de Doña Nataly y Don José'),
+      h('p', { class: 'sub' }, 'Cada uno tiene su propia lista en el celular. ¡Compren exactamente eso, sumen y paguen!', h('br'), h('i', {}, '🇧🇷 Cada um tem sua lista no celular. Comprem, somem e paguem!')),
+      h('div', { class: 'say finishers-big' }, finishersNode(g)),
+      g.phase === 'over' ? h('p', {}, h('b', {}, '🔒 La tienda cerró. ¡Gracias por su compra!')) : null,
+      h('div', { class: 'say' }, h('b', {}, '🗣️ Practiquen en voz alta: '), '«Buenas, vecino. ¿Me regala…?» · «¿Cuánto vale…?» · «¿Me da la cuenta, por favor?»'),
+      h('h3', {}, '🏪 Productos y precios'), shelf);
+  }
   const gameId = g.list.map((l) => l.id + l.qty).join();
   if (gameId !== cartGame) { cart = {}; totalInput = ''; cartGame = gameId; }
   const shelf = h('div', { class: 'shelf' });
@@ -292,7 +353,10 @@ function renderStop(g) {
       h('div', { class: 'sub' }, `Escribe una palabra que empiece con «${g.letter}» en cada categoría.`, h('br'), h('i', {}, '🇧🇷 Uma palavra em espanhol com essa letra para cada categoria.')),
       g.phase === 'writing' || g.phase === 'stopping' ? h('div', { class: 'timer', 'data-ends': g.endsAt }, '') : null));
   const card = h('div', { class: 'card' }, head);
-  if (g.phase === 'writing') {
+  if (g.phase === 'writing' && presenter) {
+    card.append(h('div', { class: 'cat-chips' }, g.categories.map((c) => h('span', {}, c))),
+      h('p', { class: 'sub', style: 'text-align:center;margin-top:16px' }, '✍️ Escriban en su celular… ¡quien termine primero grita STOP! 🛑'));
+  } else if (g.phase === 'writing') {
     const grid = h('div', { class: 'cats' });
     g.categories.forEach((c) => {
       const inp = h('input', { 'data-cat': c, value: g.mine[c] || '', maxlength: 40, autocomplete: 'off', placeholder: `${g.letter}…` });
@@ -334,7 +398,7 @@ function renderNovela(g) {
     h('p', { class: 'sub' }, `📍 Lugar: ${sc.place}`, h('br'), `📜 ${sc.plot}`));
   const castList = h('div', { class: 'shelf' }, g.cast.map((c) => h('div', { class: 'item' + (c.pid === pid ? ' in' : '') }, h('div', { class: 'em' }, c.emoji), h('div', { class: 'nm' }, c.name), h('div', { class: 'pr', style: 'color:#8e2de2' }, c.role))));
   if (g.phase === 'casting' || g.phase === 'acting') {
-    if (g.mine) card.append(h('div', { class: 'list', style: 'background:#fff0f7;border-color:#ff5fa2;margin-bottom:14px' },
+    if (g.mine && !presenter) card.append(h('div', { class: 'list', style: 'background:#fff0f7;border-color:#ff5fa2;margin-bottom:14px' },
       h('h3', {}, `${g.mine.emoji} Tu papel: ${g.mine.role}`), h('p', { style: 'margin:4px 0' }, g.mine.desc),
       h('b', {}, '🤫 Tus frases secretas (¡úsalas en la escena!):'), h('ul', {}, g.mine.lines.map((l) => h('li', {}, `«${l}»`)))));
     card.append(h('p', {}, g.phase === 'casting'
@@ -345,7 +409,7 @@ function renderNovela(g) {
   } else if (g.phase === 'voting') {
     card.append(h('h3', {}, '🗳️ ¿Quién merece el premio a la mejor actuación?'),
       h('p', { class: 'muted' }, `Votos recibidos: ${g.votesIn} / ${g.cast.length}`),
-      h('div', { class: 'shelf' }, g.cast.filter((c) => c.pid !== pid).map((c) => h('div', { class: 'item' + (g.myVote === c.pid ? ' in' : '') },
+      presenter ? h('p', { class: 'sub' }, '🗳️ Voten en su celular por la mejor actuación.') : h('div', { class: 'shelf' }, g.cast.filter((c) => c.pid !== pid).map((c) => h('div', { class: 'item' + (g.myVote === c.pid ? ' in' : '') },
         h('div', { class: 'em' }, c.emoji), h('div', { class: 'nm' }, c.name), h('div', { class: 'pr', style: 'color:#8e2de2' }, c.role),
         h('button', { class: 'btn small ' + (g.myVote === c.pid ? 'green' : 'yellow'), onclick: () => socket.emit('novelaVote', c.pid) }, g.myVote === c.pid ? '✅ Mi voto' : 'Votar')))));
   } else {
