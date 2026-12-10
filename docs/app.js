@@ -96,6 +96,11 @@ $('#joinBtn').onclick = () => join(false);
 $('#createBtn').onclick = () => join(true);
 $('#nameInput').addEventListener('keydown', (e) => e.key === 'Enter' && join(false));
 $('#codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && join(false));
+$('#leaveBtn').onclick = () => {
+  if (!confirm('¿Salir de la sala y volver al menú principal?')) return;
+  localStorage.removeItem('slc_code');
+  location.href = location.pathname; // sin ?sala= → menú principal
+};
 $('#copyLink').onclick = async () => {
   const link = `${location.origin}${location.pathname}?sala=${S?.code || ''}`;
   try { await navigator.clipboard.writeText(link); toast('🔗 ¡Enlace copiado! Compártelo con tus amigos.'); } catch { prompt('Copia este enlace:', link); }
