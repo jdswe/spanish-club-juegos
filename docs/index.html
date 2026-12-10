@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
   <div class="floaters" id="floaters" aria-hidden="true"></div>
@@ -43,7 +43,15 @@
     <section class="hero">
       <div class="hero-3d" id="hero3d" aria-hidden="true"></div>
       <h1>¡A jugar en español!</h1>
-      <p class="hero-sub">Bingo, la tienda, Stop y telenovela. Cada uno juega desde su celular; Nataly y José ponen el juego en la pantalla. <span lang="pt">Bem-vindos, amigos do Brasil!</span><span class="jala">¡Y bienvenidos, estudiantes de Jala!</span></p>
+      <div class="hero-games">
+        <span class="t-bingo">🎱 Bingo</span><span class="t-tienda">🛒 La Tienda</span><span class="t-stop">✋ Stop</span><span class="t-novela">🎭 Telenovela</span>
+      </div>
+      <p class="hero-sub">Cada uno juega desde su propio celular o computador. <span lang="pt">Bem-vindos, amigos do Brasil!</span><span class="jala">¡Y bienvenidos, estudiantes de Jala!</span></p>
+      <div class="hosts">
+        <span class="hosts-title">Anfitriones</span>
+        <div class="host"><span id="hostN"></span><div><b>Nataly Gaviria</b><small>🇨🇴 Colombia</small></div></div>
+        <div class="host"><span id="hostJ"></span><div><b>José Carranza</b><small>🇨🇴 Colombia</small></div></div>
+      </div>
     </section>
 
     <section class="join-card">
@@ -115,11 +123,11 @@
   <canvas id="confetti" aria-hidden="true"></canvas>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="data.js?v=13"></script>
-  <script src="avatar.js?v=13"></script>
-  <script src="engine.js?v=13"></script>
-  <script src="net.js?v=13"></script>
-  <script src="app.js?v=13"></script>
-  <script type="module" src="fx3d.js?v=13"></script>
+  <script src="data.js?v=14"></script>
+  <script src="avatar.js?v=14"></script>
+  <script src="engine.js?v=14"></script>
+  <script src="net.js?v=14"></script>
+  <script src="app.js?v=14"></script>
+  <script type="module" src="fx3d.js?v=14"></script>
 </body>
 </html>

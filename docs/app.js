@@ -55,6 +55,9 @@ let muted = localStorage.getItem('slc_muted') === '1';
   items.forEach((e, i) => box.append(h('span', { style: `left:${(i * 5.6 + Math.random() * 3) % 100}%;animation-duration:${26 + Math.random() * 18}s;animation-delay:${-Math.random() * 40}s;font-size:${22 + Math.random() * 16}px` }, e)));
 })();
 
+$('#hostN').innerHTML = Avatar.svg('s1h1c1e1t0a4', 52);
+$('#hostJ').innerHTML = Avatar.svg('s2h0c0e0t0a1', 52);
+
 // ---------- confeti ----------
 const cv = $('#confetti'); const cx = cv.getContext('2d'); let parts = [];
 function confetti(n = 160) {
