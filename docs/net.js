@@ -156,6 +156,8 @@
       engine.broadcast();
       timers.push(setInterval(() => { if (Date.now() - lastFlush > HB_MS - 200 && !flushTimer) { sendPacket([]); lastFlush = Date.now(); } }, HB_MS));
       timers.push(setInterval(saveSnap, SNAP_MS));
+      timers.push(setInterval(saveLocal, HB_MS));
+      setTimeout(saveLocal, 0);
       timers.push(setInterval(updatePresence, 10000));
       dispatch('engine', true);
     }
@@ -166,11 +168,16 @@
       if (inbox) { sb.removeChannel(inbox); inbox = null; }
       dispatch('engine', false);
     }
-    function saveSnap() {
-      if (!engine) return;
+    // copia local de la sala (para que quien la creó pueda volver a entrar tras recargar)
+    function saveLocal() {
+      if (!engine) return null;
       const s = engine.serialize();
-      const json = JSON.stringify(s);
       try { localStorage.setItem(snapKey(), JSON.stringify({ t: Date.now(), s })); } catch {}
+      return s;
+    }
+    function saveSnap() {
+      const s = saveLocal(); if (!s) return;
+      const json = JSON.stringify(s);
       if (json === lastSnapJson) return;
       lastSnapJson = json;
       engineSend('*', 'snap', s);
@@ -229,7 +236,7 @@
       if (!watchdog.on) {
         watchdog.on = setInterval(watchdog, 2000);
         setInterval(() => { if (code && !engine) toEngine({ from: pid, ev: 'ping' }); }, PING_MS);
-        addEventListener('pagehide', () => { if (code && !engine) toEngine({ from: pid, ev: 'bye' }); });
+        addEventListener('pagehide', () => { if (engine) saveLocal(); else if (code) toEngine({ from: pid, ev: 'bye' }); });
       }
     }
 
