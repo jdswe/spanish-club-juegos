@@ -58,6 +58,12 @@
         front = `<path d="M19 29c-1-11 6-16 13-16s14 5 13 16c-4-4-8-6-13-6s-9 2-13 6z" fill="${hair}" ${st}/>`; break;
       default: break;
     }
+    // con sombrero o gorra: el moño no se sale por encima y el pelo de la frente queda debajo
+    if (o.a === 1 || o.a === 3) {
+      if (o.h === 3) back = '';
+      if (o.h === 2) back = `<path d="M15 30c0-9 6-11 8-10l18 0c2-1 8 1 8 10 0 6-2 10-4 12H19c-2-2-4-6-4-12z" fill="${hair}" ${st}/>`;
+      if (o.a === 1) front = '';
+    }
     const eyes = [
       `<circle cx="27" cy="31" r="2" fill="${INK}"/><circle cx="37" cy="31" r="2" fill="${INK}"/>`,
       `<path d="M25 32q2-3 4 0M35 32q2-3 4 0" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`,
