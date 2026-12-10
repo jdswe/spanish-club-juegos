@@ -22,6 +22,7 @@ let pid = localStorage.getItem('slc_pid');
 if (!pid) { pid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); localStorage.setItem('slc_pid', pid); }
 const AVATARS = ['🦜', '🐆', '🐸', '🦋', '🐢', '🦙', '🐬', '🌺', '☕', '🌽', '🎸', '🥑', '🌞', '🍍', '🐻', '🦊'];
 let avatar = localStorage.getItem('slc_avatar') || AVATARS[Math.floor(Math.random() * AVATARS.length)];
+localStorage.setItem('slc_avatar', avatar);
 let S = null; // estado de la sala
 const socket = createSocket(pid);
 let muted = localStorage.getItem('slc_muted') === '1';
@@ -130,15 +131,15 @@ socket.on('celebrate', () => confetti());
 let lastKey = '';
 // ---------- MODO PRESENTADOR (para compartir pantalla en Teams) ----------
 let presenter = localStorage.getItem('slc_presenter') === '1';
-function setPresenter(on) {
+function setPresenter(on, quiet) {
   presenter = on; localStorage.setItem('slc_presenter', on ? '1' : '0');
   document.body.classList.toggle('presenter', on);
   $('#presentBtn').textContent = on ? '📺 Salir de presentar' : '📺 Modo presentador';
-  if (on) toast('📺 Modo presentador: tu cartón, lista y papel secreto quedan ocultos. ¡Ya puedes compartir pantalla!');
+  if (on && !quiet) toast('📺 Modo presentador: tu cartón, lista y papel secreto quedan ocultos. ¡Ya puedes compartir pantalla!');
   if (S) { lastKey = ''; render(); }
 }
 $('#presentBtn').onclick = () => setPresenter(!presenter);
-setPresenter(presenter);
+setPresenter(presenter, true);
 const joinUrl = () => `${location.origin}${location.pathname}`.replace(/^https?:\/\//, '').replace(/\/$/, '');
 function joinStrip() {
   return h('div', { class: 'join-strip' },
@@ -183,7 +184,8 @@ function renderTopic() {
   const t = $('#topic');
   if (!S.topic) return t.classList.add('hidden');
   t.classList.remove('hidden'); t.innerHTML = '';
-  t.append(h('span', {}, S.topic), isHost() ? h('button', { title: 'Quitar', onclick: () => socket.emit('host', 'clearTopic') }, '✖') : null);
+  t.append(h('span', {}, S.topic));
+  if (isHost()) t.append(h('button', { title: 'Quitar', onclick: () => socket.emit('host', 'clearTopic') }, '✖'));
 }
 
 function renderHostBar() {
@@ -248,16 +250,17 @@ function renderHall() {
 
 // ---------- RESULTADOS (podio) ----------
 function renderPodium(pd) {
-  const r = pd.rows; const order = [r[1], r[0], r[2]];
+  const top = pd.rows.filter((x) => x.gained > 0).slice(0, 3); const r = top; const order = [r[1], r[0], r[2]];
   const podium = h('div', { class: 'podium' }, order.map((x, i) => x ? h('div', { class: `step s${[2, 1, 3][i]}` },
     h('div', { class: 'pav' }, x.avatar), h('div', { class: 'pname' }, x.name), h('div', { class: 'ppts' }, `+${x.gained}`),
     h('div', { class: 'block' }, ['🥈', '🥇', '🥉'][i])) : h('div', { class: 'step empty' })));
-  const rest = r.slice(3);
+  const rest = pd.rows.filter((x) => !top.includes(x));
   return h('div', { class: 'card results' },
     h('h2', {}, `🏆 Resultados · ${pd.title}`),
     h('p', { class: 'sub' }, `${pd.rounds ? `${pd.rounds} ronda${pd.rounds > 1 ? 's' : ''} · ` : ''}Puntos ganados en este juego. ¡Felicitaciones a todos! 👏`, h('br'), h('i', {}, '🇧🇷 Parabéns a todos!')),
     podium,
-    rest.length ? h('ol', { class: 'rest', start: 4 }, rest.map((x) => h('li', {}, `${x.avatar} ${x.name}`, h('span', {}, `+${x.gained}`)))) : null,
+    !top.length ? h('p', { class: 'sub' }, 'Nadie sumó puntos esta vez… ¡a la próxima! 💪') : null,
+    rest.length ? h('ol', { class: 'rest', start: top.length + 1 }, rest.map((x) => h('li', {}, `${x.avatar} ${x.name}`, h('span', {}, `+${x.gained}`)))) : null,
     h('p', { class: 'muted', style: 'text-align:center' }, 'La tabla 🏆 de la derecha muestra el puntaje total de la fiesta.'));
 }
 
@@ -278,7 +281,10 @@ function renderBingo(g) {
   const card = h('div', { class: 'bcard' });
   g.card.forEach((c, i) => {
     if (c.free) return card.append(h('div', { class: 'cell free' }, '⭐', h('small', {}, 'LIBRE')));
-    card.append(h('div', { class: 'cell' + (g.marks.includes(i) ? ' on' : ''), onclick: () => socket.emit('bingoMark', i), title: g.showWords ? c.es : '' }, c.emoji, g.showWords ? h('small', {}, c.es) : null));
+    card.append(h('div', { class: 'cell' + (g.marks.includes(i) ? ' on' : ''), onclick: (e) => {
+      if (g.called.some((w) => w.es === c.es)) e.currentTarget.classList.add('on'); // se pinta al instante
+      socket.emit('bingoMark', i);
+    }, title: g.showWords ? c.es : '' }, c.emoji, g.showWords ? h('small', {}, c.es) : null));
   });
   const called = h('div', { class: 'called' }, [...g.called].reverse().map((w) => h('span', {}, `${w.emoji} ${w.es}`)));
   return h('div', { class: 'card' },
@@ -414,7 +420,7 @@ function renderNovela(g) {
         h('button', { class: 'btn small ' + (g.myVote === c.pid ? 'green' : 'yellow'), onclick: () => socket.emit('novelaVote', c.pid) }, g.myVote === c.pid ? '✅ Mi voto' : 'Votar')))));
   } else {
     card.append(h('h3', {}, '🏆 Premios de la noche'),
-      g.results.length ? h('ol', { style: 'font-size:20px' }, g.results.map((r, i) => h('li', {}, `${i === 0 ? '🏆 ' : ''}${r.name} – ${r.role}: ${r.votes} voto(s), +${r.pts}`))) : h('p', {}, 'Nadie votó 😅'),
+      g.results.length ? h('ol', { style: 'font-size:20px' }, g.results.map((r) => h('li', {}, `${r.votes === g.results[0].votes ? '🏆 ' : ''}${r.name} – ${r.role}: ${r.votes} voto(s), +${r.pts}`))) : h('p', {}, 'Nadie votó 😅'),
       h('p', { class: 'muted' }, 'Todos los actores reciben +30 por participar. ¡Bravo! 👏'));
   }
   return card;

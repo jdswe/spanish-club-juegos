@@ -35,7 +35,7 @@ const SHOP_ITEMS = [
   { id: 'huevo', emoji: '🥚', one: 'huevo', many: 'huevos', g: 'm', price: 600 },
   { id: 'arepa', emoji: '🫓', one: 'arepa', many: 'arepas', g: 'f', price: 1500 },
   { id: 'pan', emoji: '🥖', one: 'pan', many: 'panes', g: 'm', price: 800 },
-  { id: 'leche', emoji: '🥛', one: 'leche', many: 'leches', g: 'f', price: 4200 },
+  { id: 'leche', emoji: '🥛', one: 'bolsa de leche', many: 'bolsas de leche', g: 'f', price: 4200 },
   { id: 'queso', emoji: '🧀', one: 'queso', many: 'quesos', g: 'm', price: 7500 },
   { id: 'cafe', emoji: '☕', one: 'paquete de café', many: 'paquetes de café', g: 'm', price: 12300 },
   { id: 'banano', emoji: '🍌', one: 'banano', many: 'bananos', g: 'm', price: 350 },

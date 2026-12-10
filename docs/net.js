@@ -13,7 +13,7 @@
   function createSocket(pid) {
     const sb = root.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { realtime: { params: { eventsPerSecond: 50 } } });
     const handlers = {};
-    let ch = null, code = null, engine = null, engineSince = 0, lastHb = 0, lastSnap = null, online = [];
+    let ch = null, code = null, engine = null, engineSince = 0, lastHb = 0, lastSnap = null, online = [], lastEng = null;
     let rid = 0; const acks = {};
     let timers = [];
 
@@ -61,7 +61,7 @@
 
     function onH2C({ payload: m }) {
       if (m.eng !== pid) {
-        lastHb = Date.now();
+        lastHb = Date.now(); lastEng = m.eng;
         // dos motores a la vez: se queda el más reciente
         if (engine && (m.since > engineSince || (m.since === engineSince && m.eng < pid))) stepDown();
       }
@@ -76,11 +76,15 @@
 
     function watchdog() {
       if (engine || !code) return;
-      if (Date.now() - lastHb < TAKEOVER_MS) return;
+      const silent = Date.now() - lastHb;
+      if (silent < TAKEOVER_MS) return;
       const snap = lastSnap || readLocalSnap();
       if (!snap) return;
-      // el jugador conectado con el id más bajo toma el motor
-      if ([...online].sort()[0] === pid) {
+      // Candidatos: jugadores conectados de la sala, sin el motor que se cayó.
+      // El primero en la lista toma el control; si no responde, el siguiente, etc.
+      const cands = online.filter((p) => p !== lastEng && snap.players && snap.players[p]).sort();
+      const rank = cands.indexOf(pid);
+      if (rank >= 0 && silent >= TAKEOVER_MS * (1 + rank)) {
         becomeEngine(snap);
         engine.handle(pid, 'join', [{ name: localStorage.getItem('slc_name'), avatar: localStorage.getItem('slc_avatar') }], () => {});
       }
@@ -100,13 +104,17 @@
         online = Object.keys(ch.presenceState());
         if (engine) engine.presence(online);
       });
-      await new Promise((resolve, reject) => {
-        const t = setTimeout(() => reject(new Error('timeout')), 10000);
-        ch.subscribe((status) => {
-          if (status === 'SUBSCRIBED') { clearTimeout(t); resolve(); }
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { clearTimeout(t); reject(new Error(status)); }
+      try {
+        // Supabase reintenta solo si la conexión falla; esperamos hasta 15 s a que quede lista
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(() => reject(new Error('timeout')), 15000);
+          ch.subscribe((status) => { if (status === 'SUBSCRIBED') { clearTimeout(t); resolve(); } });
         });
-      });
+      } catch (e) {
+        const old = ch; ch = null; code = null;
+        try { await sb.removeChannel(old); } catch {}
+        throw e;
+      }
       await ch.track({ pid, at: Date.now() });
       if (!watchdog.on) { watchdog.on = setInterval(watchdog, 2000); }
     }
@@ -135,7 +143,10 @@
             const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
             roomCode = Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join('');
           }
-          await connect(roomCode);
+          let tries = 0;
+          for (;;) {
+            try { await connect(roomCode); break; } catch (e) { if (++tries >= 3) throw e; await new Promise((r) => setTimeout(r, 1500)); }
+          }
         } catch (e) {
           return { error: '📡 No se pudo conectar. Revisa tu internet e intenta otra vez.' };
         }

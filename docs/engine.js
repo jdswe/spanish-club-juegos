@@ -239,14 +239,16 @@
       const g = room.game; const tally = {};
       for (const v of Object.values(g.votes)) tally[v] = (tally[v] || 0) + 1;
       const rows = Object.entries(tally).sort((a, b) => b[1] - a[1]);
-      g.results = rows.map(([p, n], i) => {
-        const pts = n * 50 + (i === 0 ? 150 : 0);
+      const top = rows.length ? rows[0][1] : 0;
+      g.results = rows.map(([p, n]) => {
+        const pts = n * 50 + (n === top ? 150 : 0); // empate: todos los primeros ganan el premio
         addScore(p, pts);
         return { name: P(p)?.name || '?', role: g.cast[p]?.role, votes: n, pts };
       });
       for (const p of g.order) if (!tally[p]) addScore(p, 30);
       g.phase = 'results';
-      if (g.results[0]) { sysMsg(`🏆 ¡Premio a la mejor actuación para ${g.results[0].name} (${g.results[0].role})!`); toAll('celebrate', g.results[0].name); }
+      const winners = g.results.filter((r) => r.votes === top);
+      if (winners.length) { sysMsg(`🏆 ¡Premio a la mejor actuación para ${winners.map((w) => `${w.name} (${w.role})`).join(' y ')}!`); toAll('celebrate', winners[0].name); }
     }
 
     const TITLES = { bingo: '🎱 Bingo', tienda: '🛒 La Tienda', stop: '✋ Stop', novela: '🎭 Telenovela' };
@@ -318,7 +320,9 @@
       let p = P(pid); const isNew = !p;
       if (!p) { p = { pid, name, avatar, score: 0 }; room.players[pid] = p; }
       p.name = name; p.avatar = avatar; p.online = true;
-      if (!room.hostPid || !P(room.hostPid)?.online) room.hostPid = pid;
+      if (!room.creatorPid) room.creatorPid = pid;
+      // quien creó la sala recupera el rol de anfitrión al volver
+      if (!room.hostPid || !P(room.hostPid)?.online || pid === room.creatorPid) room.hostPid = pid;
       const g = room.game;
       if (g && g.startScores && !(pid in g.startScores)) g.startScores[pid] = p.score;
       if (g?.type === 'bingo' && !g.cards[pid]) dealBingo(g, pid);
@@ -395,9 +399,8 @@
       const g = room.game; if (g?.type !== 'bingo' || g.phase !== 'playing') return;
       const card = g.cards[pid]; const marks = g.marks[pid]; if (!card) return;
       cell = Number(cell); if (!(cell >= 0 && cell < 25) || cell === 12) return;
-      const at = marks.indexOf(cell);
-      if (at >= 0) marks.splice(at, 1);
-      else if (g.called.includes(card[cell])) marks.push(cell);
+      if (marks.includes(cell)) return; // tocar dos veces no desmarca
+      if (g.called.includes(card[cell])) marks.push(cell);
       else return toOne(pid, 'toast', '🙊 ¡Esa palabra todavía no la han cantado!');
       broadcast();
     }
