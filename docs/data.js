@@ -58,7 +58,7 @@ const SHOP_ITEMS = [
 
 // ---------- STOP (Basta / Tutti frutti) ----------
 const STOP_CATEGORIES = [
-  'Nombre', 'País o ciudad', 'Animal', 'Comida o fruta', 'Color', 'Cosa', 'Profesión', 'Parte del cuerpo',
+  'Nombre', 'Apellido', 'Ciudad', 'País', 'Color', 'Fruta', 'Cosa',
 ];
 const STOP_LETTERS = 'ABCDEFGHILMNOPRSTV'.split('');
 
