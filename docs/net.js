@@ -13,9 +13,9 @@
   const SUPABASE_URL = 'https://whzqwozmgsrcoqfleprd.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_lTSLC1Mc0wbCqAc7AUZ7ig_YIEqlkhj';
   // Mensajes por segundo que nos permitimos gastar. Supabase cuenta 1 por cada persona
-  // que recibe un paquete. Plan gratis: 100/s y máximo 200 conexiones. Plan Pro: 2500/s.
-  const BUDGET_FREE = 60;
-  const BUDGET_PRO = 1500;     // se usa solo con más de 180 personas (eso exige plan Pro)
+  // que recibe un paquete. Plan gratis: 100/s y máximo 200 dispositivos conectados.
+  // (Si algún día usan el plan Pro, se puede subir a ~1500.)
+  const BUDGET = 60;
   const HB_MS = 3000;          // latido del motor si no ha mandado nada
   const SNAP_MS = 30000;       // copia de seguridad del estado para todos
   const TAKEOVER_MS = 12000;   // si no hay latido por este tiempo, otro toma el motor
@@ -66,8 +66,7 @@
     // ---------- motor -> jugadores (en paquetes) ----------
     function interval() {
       const n = (engine ? engine.count() : 1) + 1;
-      const budget = n > 180 ? BUDGET_PRO : BUDGET_FREE;
-      return Math.max(120, Math.min(4000, (n / budget) * 1000));
+      return Math.max(120, Math.min(4000, (n / BUDGET) * 1000));
     }
     function engineSend(to, ev, payload) {
       if (to === '*' || to === pid) deliver(ev, payload);
@@ -263,7 +262,7 @@
             try { await connect(roomCode); break; } catch (e) { if (++tries >= 3) throw e; await new Promise((r) => setTimeout(r, 1500)); }
           }
         } catch (e) {
-          return { error: 'No se pudo conectar. Revisa tu internet e intenta otra vez.' };
+          return { error: 'No se pudo conectar. Revisa tu internet e intenta otra vez. Si siguen sin poder entrar, puede que la sala esté llena (máximo 200 dispositivos): juega en pareja con alguien desde su celular.' };
         }
         if (create) becomeEngine(null);
         else if (!engine && !(await waitHeartbeat(4500))) {

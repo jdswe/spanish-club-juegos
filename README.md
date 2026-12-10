@@ -37,8 +37,8 @@ Todas las palabras, productos, precios, categorías, papeles de telenovela y tem
 
 ## ¿Cuántas personas aguanta?
 
-Se probó con 120 jugadores a la vez (Bingo, Tienda, Stop, Telenovela y cambio de anfitrión) en el plan **gratis** de Supabase: entran en 1–2 s y el estado llega en paquetes cada ~2 s.
+Funciona con el plan **gratis** de Supabase. Se probó con **180 jugadores a la vez** (Bingo, Stop, Tienda) y con 120 en todos los juegos, incluyendo que se caiga el anfitrión.
 
-- **Plan gratis**: hasta ~150 personas (Supabase permite 200 conexiones y 100 mensajes por segundo).
-- **Más de 180 personas**: hace falta el plan **Pro** de Supabase (10.000 conexiones). La app lo detecta y manda paquetes más seguido.
-- Para ajustar el ritmo, cambia `BUDGET_FREE` / `BUDGET_PRO` en `docs/net.js`.
+- Máximo: **200 dispositivos conectados** (límite del plan gratis de Supabase). Si hay más estudiantes, que jueguen en parejas desde un celular.
+- Con mucha gente, lo que pasa en el juego tarda 1–3 s en verse en cada celular (la app manda todo en paquetes para no pasarse del límite de 100 mensajes por segundo).
+- El ritmo se ajusta con `BUDGET` en `docs/net.js`.
