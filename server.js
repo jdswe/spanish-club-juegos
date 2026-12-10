@@ -34,6 +34,14 @@ function makeRoom(code) {
   return room;
 }
 
+const HOWTO = {
+  bingo: ['🎱 CÓMO SE JUEGA EL BINGO:', '1️⃣ El anfitrión canta una palabra en español (se escucha 🔊 y se ve en pantalla).', '2️⃣ Si el dibujo está en tu cartón, tócalo para marcarlo.', '3️⃣ Con una línea completa (horizontal, vertical o diagonal), presiona «¡BINGO!». 1º = 300, 2º = 200, 3º = 100 puntos.', '🇧🇷 Ouça a palavra, marque o desenho e aperte BINGO quando completar uma linha.'],
+  tienda: ['🛒 CÓMO SE JUEGA LA TIENDA:', '1️⃣ Lee tu lista de compras (cada persona tiene una lista diferente).', '2️⃣ Busca los productos y usa + / − para poner la cantidad exacta.', '3️⃣ Los precios están en palabras: súmalos y escribe el total en números.', '4️⃣ Presiona «Pagar». ¡Quien termina primero gana más puntos!', '🇧🇷 Compre exatamente o que está na lista, some os preços e pague.'],
+  stop: ['✋ CÓMO SE JUEGA STOP:', '1️⃣ Sale una letra. Escribe una palabra con esa letra en cada categoría.', '2️⃣ Cuando tengas todas, presiona «¡STOP!» y todos dejan de escribir.', '3️⃣ El anfitrión revisa las respuestas: 100 puntos si es única, 50 si alguien más la puso, 0 si está vacía o incorrecta.', '🇧🇷 Uma palavra com a letra para cada categoria. Quem completar tudo aperta STOP!'],
+  novela: ['🎭 CÓMO SE JUEGA LA TELENOVELA:', '1️⃣ Mira tu pantalla: cada persona tiene un papel y dos frases secretas.', '2️⃣ Cuando el anfitrión diga «¡Acción!», actúen la escena en voz alta o escríbanla en el chat, usando sus frases.', '3️⃣ Al final todos votan por la mejor actuación. ¡Mucho drama! 😱', '🇧🇷 Cada um recebe um papel. Atuem a cena em espanhol e votem no melhor ator!'],
+};
+function howTo(room, type) { (HOWTO[type] || []).forEach((t) => pushChat(room, { sys: true, howto: true, text: t })); }
+
 function sysMsg(room, text) { pushChat(room, { sys: true, text }); }
 function pushChat(room, msg) {
   msg.id = Date.now() + Math.random(); msg.t = Date.now();
@@ -302,8 +310,10 @@ io.on('connection', (socket) => {
         else if (opts.type === 'tienda') startTienda(room, opts);
         else if (opts.type === 'stop') startStop(room, opts);
         else if (opts.type === 'novela') startNovela(room, opts);
+        if (room.game && room.game.type !== room.lastHowTo) { howTo(room, room.game.type); room.lastHowTo = room.game.type; }
         break;
-      case 'end': endGame(room); sysMsg(room, 'De vuelta al salón 🏠'); break;
+      case 'howto': if (room.game) howTo(room, room.game.type); break;
+      case 'end': room.lastHowTo = null; endGame(room); sysMsg(room, 'De vuelta al salón 🏠'); break;
       case 'topic':
         room.topic = D.TALK_TOPICS[rand(D.TALK_TOPICS.length)];
         sysMsg(room, `💬 Tema de charla: ${room.topic}`); break;

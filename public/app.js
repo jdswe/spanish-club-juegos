@@ -32,8 +32,8 @@ let muted = localStorage.getItem('slc_muted') === '1';
   const flags = $('#flags');
   for (let i = 0; i < 34; i++) {
     const x = (i / 33) * 100;
-    const y = 10 + 55 * Math.sin((x / 100) * Math.PI) * (x < 50 ? 1 : .7) - 25 * (x / 100);
-    flags.append(h('div', { class: 'flag', style: `left:${x}%;top:${Math.max(4, y * .9)}px;background:${colors[i % colors.length]};animation-delay:${-i * .3}s` }));
+    const y = 2 + 14 * Math.sin((x / 100) * Math.PI);
+    flags.append(h('div', { class: 'flag', style: `left:${x}%;top:${y}px;background:${colors[i % colors.length]};animation-delay:${-i * .3}s` }));
   }
   const items = ['☕', '🫓', '🌺', '⚽', '🎶', '🦜', '🥭', '🎉', '💛', '💚', '🇨🇴', '🇧🇷', '🌴', '🥁'];
   const fl = $('#floaters');
@@ -113,7 +113,7 @@ $('#chatForm').onsubmit = (e) => { e.preventDefault(); const v = $('#chatInput')
 function addMsg(m) {
   const box = $('#msgs');
   const stick = box.scrollTop + box.clientHeight > box.scrollHeight - 40;
-  box.append(m.sys ? h('div', { class: 'msg sys' }, m.text)
+  box.append(m.sys ? h('div', { class: 'msg sys' + (m.howto ? ' howto' : '') }, m.text)
     : h('div', { class: 'msg' + (m.pid === pid ? ' mine' : '') }, h('div', { class: 'who' }, `${m.avatar} ${m.name}`), m.text));
   while (box.children.length > 150) box.firstChild.remove();
   if (stick) box.scrollTop = box.scrollHeight;
@@ -194,6 +194,7 @@ function renderHostBar() {
     if (g.type === 'novela' && g.phase === 'acting') bar.append(b('🗳️ Terminar y votar', 'yellow', () => socket.emit('host', 'novelaVote')));
     if (g.type === 'novela' && g.phase === 'voting') bar.append(b('🏆 Ver ganador', 'yellow', () => socket.emit('host', 'novelaResults')));
     if (g.type === 'novela' && g.phase === 'results') bar.append(b('🔁 Otra escena', 'white', () => socket.emit('host', 'start', { type: 'novela', minutes: 5 })));
+    bar.append(b('❓ Reglas al chat', 'white', () => socket.emit('host', 'howto')));
     bar.append(b('🏠 Volver al salón', 'white', () => socket.emit('host', 'end')));
   }
   bar.append(b('💬 Tema de charla', 'white', () => socket.emit('host', 'topic')), b('🇧🇷↔🇨🇴 Falso amigo', 'white', () => socket.emit('host', 'falseFriend')));
@@ -213,8 +214,13 @@ function renderHall() {
     h('div', { class: 'pick', style: 'grid-template-columns:1fr' },
       h('div', { class: 'opt', style: 'background:linear-gradient(135deg,#ff5fa2,#8e2de2)' }, h('span', {}, '🎭'), h('b', {}, 'Escena de telenovela'), 'Recibe un papel dramático, actúa con tus frases secretas y gana el premio a la mejor actuación.')),
     h('div', { class: 'rules' },
-      h('b', {}, '💡 Consejo: '), 'Hablen en español con la cámara y el micrófono (Zoom, Meet o Teams) mientras juegan aquí. ¡Los errores también son bienvenidos!',
-      h('br'), h('i', { class: 'muted' }, '🇧🇷 Dica: falem em espanhol enquanto jogam. Errar faz parte de aprender!')));
+      h('b', {}, '📱 ¿Cómo funciona?'),
+      h('ol', { style: 'margin:6px 0 0;padding-left:20px' },
+        h('li', {}, 'Cada persona juega en su propio celular o computador, con su propia pantalla: su cartón, su lista o su papel.'),
+        h('li', {}, 'Todos entran a la misma sala con el código (arriba) o con el enlace del botón 🔗 Invitar.'),
+        h('li', {}, 'El/la anfitrión/a 🎙️ elige el juego. Cuando empieza, las instrucciones aparecen aquí y en el chat 💬.'),
+        h('li', {}, 'Los puntos se suman en vivo en la tabla 🏆. ¡Usen el chat para hablar en español!')),
+      h('i', { class: 'muted' }, '🇧🇷 Cada um joga na sua própria tela. Entrem na mesma sala, o anfitrião escolhe o jogo e as instruções aparecem no chat.'))); 
 }
 
 // ---------- BINGO ----------
@@ -332,7 +338,7 @@ function renderNovela(g) {
       h('h3', {}, `${g.mine.emoji} Tu papel: ${g.mine.role}`), h('p', { style: 'margin:4px 0' }, g.mine.desc),
       h('b', {}, '🤫 Tus frases secretas (¡úsalas en la escena!):'), h('ul', {}, g.mine.lines.map((l) => h('li', {}, `«${l}»`)))));
     card.append(h('p', {}, g.phase === 'casting'
-      ? '🎬 Lean su papel. Cuando el/la anfitrión/a diga «¡Acción!», actúen la escena por la videollamada (o escríbanla en el chat). ¡Mucho drama! 😱'
+      ? '🎬 Lean su papel. Cuando el/la anfitrión/a diga «¡Acción!», actúen la escena en voz alta o escríbanla en el chat. ¡Mucho drama! 😱'
       : h('span', {}, h('b', {}, '🎬 ¡En escena! '), 'Actúen y usen sus frases secretas. ', h('span', { class: 'timer', 'data-ends': g.endsAt }, ''))),
     h('p', { class: 'muted' }, h('i', {}, '🇧🇷 Leiam seu papel e atuem a cena em espanhol. Exagerem no drama!')));
     card.append(h('h3', {}, '🎞️ Reparto'), castList);

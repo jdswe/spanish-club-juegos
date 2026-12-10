@@ -35,17 +35,17 @@ h1, h2, h3, .btn, .kicker { font-family: 'Fredoka', sans-serif; }
 .g2 { width: 320px; height: 320px; background: var(--red); right: -100px; top: 30%; animation-delay: -6s; opacity: .3; }
 .g3 { width: 300px; height: 300px; background: var(--br-green); left: 40%; bottom: -160px; animation-delay: -12s; opacity: .35; }
 @keyframes drift { to { transform: translate(60px, -50px) scale(1.15); } }
-.garland { position: absolute; top: 0; left: 0; width: 100%; height: 80px; }
+.garland { position: absolute; top: 0; left: 0; width: 100%; height: 20px; }
 .garland path { fill: none; stroke: rgba(255,255,255,.35); stroke-width: 2; }
-.flags { position: absolute; top: 0; left: 0; right: 0; height: 90px; }
-.flag { position: absolute; width: 26px; height: 34px; clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: top center; animation: sway 3s ease-in-out infinite alternate; opacity: .9; }
+.flags { position: absolute; top: 0; left: 0; right: 0; height: 42px; }
+.flag { position: absolute; width: 18px; height: 22px; clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: top center; animation: sway 3s ease-in-out infinite alternate; opacity: .9; }
 @keyframes sway { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
-.floaters span { position: absolute; bottom: -60px; font-size: 26px; opacity: .55; animation: rise linear infinite; }
+.floaters span { position: absolute; bottom: -60px; font-size: 26px; opacity: .3; animation: rise linear infinite; }
 @keyframes rise { to { transform: translateY(-115vh) rotate(25deg); } }
 #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 50; width: 100%; height: 100%; }
 
 /* ---------- header ---------- */
-.top { position: relative; z-index: 2; display: flex; align-items: center; gap: 22px; padding: 46px 28px 14px; color: #fff; flex-wrap: wrap; }
+.top { position: relative; z-index: 2; display: flex; align-items: center; gap: 22px; padding: 54px 28px 14px; color: #fff; flex-wrap: wrap; }
 .logo { height: 54px; }
 .titles { flex: 1; min-width: 260px; }
 .kicker { text-transform: uppercase; letter-spacing: .18em; font-size: 13px; color: var(--yellow); font-weight: 600; }
@@ -126,6 +126,7 @@ input.code { text-transform: uppercase; letter-spacing: .3em; font-family: 'Fred
 .msg.mine { background: #fff1b8; align-self: flex-end; }
 .msg .who { font-weight: 800; font-size: 13px; color: var(--blue); }
 .msg.sys { background: transparent; color: var(--muted); font-size: 13px; text-align: center; padding: 2px; }
+.msg.sys.howto { background: #fff8d6; color: var(--text); text-align: left; font-size: 14px; padding: 6px 10px; }
 .quick { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 4px; }
 .quick button { white-space: nowrap; border: 1px solid #d9dcf3; background: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .chat-form { display: flex; gap: 6px; margin-top: 6px; }
@@ -213,7 +214,7 @@ input.code { text-transform: uppercase; letter-spacing: .3em; font-family: 'Fred
   .bingo-wrap, .shop-wrap { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
-  .top { padding: 40px 14px 10px; }
+  .top { padding: 48px 14px 10px; }
   .room, .lobby { padding: 6px 12px 24px; }
   .pick { grid-template-columns: 1fr; }
   .cats { grid-template-columns: 1fr; }
